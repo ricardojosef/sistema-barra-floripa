@@ -39,7 +39,7 @@ export const CONFIG = {
     // `firebase functions:secrets:set MP_ACCESS_TOKEN` (docs/PAGAMENTOS.md).
     mercadoPagoPublicKey: 'APP_USR-c13c2208-5c11-4eb1-b19a-3ba3f8a203d1',
     // Vazio = botão PayPal escondido em produção.
-    paypalClientId: '',
+    paypalClientId: 'Aao0ThchpN3GqbSn1FZtMTvotvCYm5aTbcEa4dqJ7CHVb4Bk3BqxTTr9DX7beO7sfuRaJjjC9rtPDJ0e',
     pixChave: 'contato@barrafloripa.com.br',
     pixBeneficiario: 'BARRA FLORIPA SURF',
     pixCidade: 'FLORIANOPOLIS',
