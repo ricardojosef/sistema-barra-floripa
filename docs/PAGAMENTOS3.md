@@ -45,13 +45,18 @@ As regras de negócio são as mesmas da versão Firebase:
 - um cupom de 100% passa por `/compra/gratuita`;
 - um aviso repetido do Mercado Pago não dobra os créditos.
 
+Esse é o **Checkout Pro**, que leva o aluno para a tela do Mercado Pago. Para o
+aluno pagar **dentro do site**, veja
+[Pagamento dentro do site (Checkout Bricks)](#pagamento-dentro-do-site-checkout-bricks),
+depois do passo a passo.
+
 O Cloudflare não roda o `firebase-admin`. Por isso, este servidor fala com o
 Google diretamente:
 - confere o token de login do aluno com as chaves públicas do Firebase;
 - lê e grava no Firestore pela API REST, com transações.
 
-Tudo isso foi testado com simulações (26 cenários), mas o primeiro teste real é
-o passo 7.
+Tudo isso foi testado com simulações (38 cenários no servidor e 23 no
+navegador), mas o primeiro teste real é o passo 7.
 
 ## O que é secreto (e onde fica)
 
@@ -235,6 +240,118 @@ Para ver os erros, use uma destas opções:
 | `pago X, esperado Y` | Preço alterado no admin entre criar e pagar a compra | O crédito não é lançado: estorne ou lance o crédito manualmente |
 | `Exceeded CPU time limit` (raro) | Passou dos 10 ms do plano grátis | Tente de novo; se repetir, o plano Workers Paid custa US$ 5/mês |
 | `PERMISSION_DENIED` ao criar a compra (no navegador) | Regras do Firestore antigas | `firebase deploy --only firestore:rules` |
+
+## Pagamento dentro do site (Checkout Bricks)
+
+Até aqui o site usa o **Checkout Pro**: o aluno clica em "Ir para o Mercado
+Pago", paga na tela do Mercado Pago e volta. Com o **Checkout Bricks**, o
+formulário do Mercado Pago aparece **dentro do checkout**, e o aluno paga sem
+sair do site:
+
+| | Checkout Pro (`'pro'`) | Checkout Bricks (`'bricks'`) |
+|---|---|---|
+| Onde o aluno paga | Na tela do Mercado Pago (sai do site e volta) | No próprio checkout |
+| PIX | QR Code na tela do MP | QR Code + copia e cola no checkout; a tela atualiza sozinha quando o PIX cai |
+| Cartão | Crédito até 12x | Crédito até 12x e débito; resposta na hora, e recusas com motivo em português |
+| Boleto | Sim | Sim (link para abrir o boleto) |
+| Saldo da conta Mercado Pago | Sim | Não |
+| Dados do cartão | Digitados no site do MP | Digitados em campos do MP embutidos no site. **Nunca passam pelo site nem pelo servidor**: o MP os troca por um código (token) de uso único |
+
+Tudo já está implementado, mas vem desligado. Você liga e desliga com **uma
+linha** do `js/config.js`.
+
+### Como funciona
+
+```
+Aluno marca o aceite dos termos → aparece o formulário do Mercado Pago (Brick)
+  → escolhe PIX, cartão ou boleto e clica em pagar
+  → o site cria compras/{id} 'pendente' e manda o formulário para
+    POST {backendUrl}/mercadopago/pagamento
+       Worker recalcula preço + cupom (o valor do navegador é ignorado)
+       cria o pagamento na API do Mercado Pago (POST /v1/payments)
+  → cartão aprovado: o Worker já lança os créditos → tela de sucesso
+  → cartão recusado: o checkout explica o motivo e o aluno tenta de novo (outro cartão ou PIX)
+  → PIX: QR Code + copia e cola (vale 30 min); quando o PIX cai, o webhook
+         lança os créditos e a tela vira "Pagamento confirmado" sozinha
+  → boleto: link para abrir; os créditos entram quando compensar (até 2 dias úteis)
+```
+
+O webhook do passo 6 continua valendo e confirma PIX, boleto e cartões em análise.
+
+### Passo a passo
+
+> Pré-requisito: os passos 1 a 7 acima concluídos, com o Checkout Pro
+> funcionando. O Bricks usa o mesmo Worker, os mesmos segredos e o mesmo webhook.
+
+**1. Atualizar o servidor** (a rota `/mercadopago/pagamento` é nova):
+
+```bash
+cd servidor-cloudflare
+npx wrangler deploy
+```
+
+**2. Conferir a conta do Mercado Pago:**
+- **Chave PIX cadastrada** na conta (sem ela, o PIX é recusado na hora).
+- No [painel de desenvolvedor](https://www.mercadopago.com.br/developers/panel), a
+  aplicação deve ter as **credenciais de produção ativadas**. Se o painel pedir
+  para "ativar credenciais" (ramo de atividade, site), preencha.
+  > Se a aplicação foi criada só para "Checkout Pro" e o pagamento der erro de
+  > credencial (veja a tabela abaixo), crie uma aplicação nova escolhendo
+  > **Pagamentos online → Checkout Bricks**. Depois troque a **Public Key** em
+  > `js/config.js` e o **Access Token** (`npx wrangler secret put MP_ACCESS_TOKEN`),
+  > e configure o webhook (passo 6) nessa aplicação nova.
+
+**3. Ligar no site.** Em `js/config.js`:
+
+```js
+mercadoPagoCheckout: 'bricks',
+```
+
+Faça commit e `git push`. O site precisa estar em **https** (no GitHub Pages:
+Settings → Pages → **Enforce HTTPS** marcado). O formulário de cartão não
+funciona em http.
+
+**4. Testar com dinheiro real (pequeno).** Use o cupom `TESTE99` do passo 7
+(compra de R$ 1,00) e deixe `npx wrangler tail` aberto:
+
+1. **PIX:**
+   1. No checkout, marque o aceite. O formulário do Mercado Pago aparece.
+   2. Escolha PIX e clique em **Pagar**. Devem aparecer o QR Code e o copia e cola.
+   3. Pague pelo app do banco **sem fechar a página**. Em segundos a tela deve
+      virar "Pagamento confirmado".
+2. **Cartão de crédito:**
+   1. Repita com um cartão seu, à vista.
+   2. A tela deve ir direto para "Pagamento confirmado".
+   3. Estorne no painel do Mercado Pago (**Atividade → pagamento → Devolver**).
+3. **Recusa (opcional):** digite o CVV errado. O checkout deve dizer "O código de
+   segurança (CVV) está incorreto" e deixar tentar de novo.
+4. Confira os registros no Firestore (`compras`, `creditos` e `cupons`, como no
+   passo 7). Depois retire os créditos de teste em **Admin → Alunos** e desative o cupom.
+
+> O boleto não precisa ser testado com dinheiro: se o PIX e o cartão funcionam,
+> o boleto usa o mesmo caminho. Se quiser conferir, basta ver se o link
+> "Abrir boleto" aparece e abre o boleto do Mercado Pago.
+
+**5. Voltar ao Checkout Pro**, se precisar: `mercadoPagoCheckout: 'pro'` no
+`js/config.js` e `git push`. As duas rotas continuam no servidor.
+
+### Quando algo der errado (Bricks)
+
+| Sintoma | Causa provável | Solução |
+|---|---|---|
+| O formulário não aparece; fica só "Marque o aceite…" | O aceite dos termos não foi marcado | É de propósito: marque a caixa acima |
+| "Não foi possível carregar o Mercado Pago" | Bloqueador de anúncios ou internet instável | Recarregue; teste sem bloqueador |
+| Formulário aparece mas o campo do cartão não funciona | Site aberto em http | Ative **Enforce HTTPS** no GitHub Pages |
+| Log: `Mercado Pago 401` / `unauthorized` ao pagar | Public Key e Access Token de aplicações diferentes, ou credenciais de produção não ativadas | Use Public Key e Access Token **da mesma aplicação**, de produção (passo 2) |
+| Log: `Mercado Pago 400 … identification` | CPF faltando ou inválido | O servidor completa com o CPF do cadastro do aluno. Estrangeiro sem CPF: pague com PayPal |
+| PIX recusado na hora | Conta sem chave PIX | Cadastre uma chave PIX na conta do Mercado Pago |
+| PIX pago, mas a tela não muda | Webhook não chegou | Veja o passo 6. Os créditos entram quando o webhook chegar, e o aluno também vê pelo painel |
+| Cartão sempre recusado com "recusado por segurança" | Antifraude do Mercado Pago (comum em contas novas ou valores muito baixos) | Tente com valor normal; se persistir, fale com o suporte do MP |
+
+**O que ficou de fora** (dá para incluir depois):
+- pagar com **saldo da conta Mercado Pago** (exige criar uma preferência para o Brick);
+- **3DS**, a autenticação extra que alguns bancos pedem no cartão. Se o banco
+  exigir, o pagamento é recusado e o checkout sugere pagar com PIX.
 
 ## PayPal (opcional, para estrangeiros)
 

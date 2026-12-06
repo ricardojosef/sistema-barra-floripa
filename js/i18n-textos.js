@@ -1280,4 +1280,56 @@ Object.assign(es, {
   'checkout.reservaFalhouTitulo': 'Estas clases no se pudieron reservar (se acabó el lugar):',
 });
 
+/* ---- Checkout Bricks (pagamento dentro do site) ---- */
+Object.assign(pt, {
+  'checkout.confirmarGratis': 'Confirmar compra (sem custo)',
+  'checkout.bricksAceite': 'Marque o aceite dos termos (acima) para liberar o pagamento.',
+  'checkout.bricksErroCarregar': 'Não foi possível carregar o Mercado Pago. Recarregue a página.',
+  'checkout.bricksErro': 'Não foi possível concluir o pagamento. Nenhum valor foi cobrado; tente de novo.',
+  'checkout.bricksOutraForma': 'Pagar de outra forma',
+  'checkout.bricksEsperando': 'Aguardando o pagamento… esta tela atualiza sozinha quando ele for confirmado.',
+  'checkout.bricksPixTexto': 'Abra o app do seu banco, escolha PIX e aponte a câmera para o código — ou use o copia e cola. O código vale por 30 minutos.',
+  'checkout.bricksBoletoTexto': 'Seu boleto foi gerado. Ele pode levar até 2 dias úteis para compensar; os créditos entram sozinhos quando for pago e você pode fechar esta página.',
+  'checkout.bricksAbrirBoleto': 'Abrir boleto',
+  'checkout.bricksExpirou': 'O pagamento não foi concluído (o PIX pode ter expirado). Gere um novo.',
+  'checkout.pixCopiaCola': 'Código PIX copia e cola',
+  'checkout.copiar': 'Copiar',
+  'checkout.pixCopiado': 'Código PIX copiado!',
+  'checkout.pixCopiarErro': 'Não foi possível copiar. Selecione e copie manualmente.',
+});
+
+Object.assign(en, {
+  'checkout.confirmarGratis': 'Confirm purchase (no charge)',
+  'checkout.bricksAceite': 'Tick the terms checkbox (above) to unlock payment.',
+  'checkout.bricksErroCarregar': 'Could not load Mercado Pago. Please reload the page.',
+  'checkout.bricksErro': 'The payment could not be completed. Nothing was charged; please try again.',
+  'checkout.bricksOutraForma': 'Pay another way',
+  'checkout.bricksEsperando': 'Waiting for payment… this screen updates by itself once it is confirmed.',
+  'checkout.bricksPixTexto': 'Open your bank app, choose PIX and scan the code — or use copy and paste. The code is valid for 30 minutes.',
+  'checkout.bricksBoletoTexto': 'Your boleto was created. It can take up to 2 business days to clear; credits are added automatically once paid, so you can close this page.',
+  'checkout.bricksAbrirBoleto': 'Open boleto',
+  'checkout.bricksExpirou': 'The payment was not completed (the PIX may have expired). Please generate a new one.',
+  'checkout.pixCopiaCola': 'PIX copy-and-paste code',
+  'checkout.copiar': 'Copy',
+  'checkout.pixCopiado': 'PIX code copied!',
+  'checkout.pixCopiarErro': 'Could not copy. Please select and copy it manually.',
+});
+
+Object.assign(es, {
+  'checkout.confirmarGratis': 'Confirmar compra (sin costo)',
+  'checkout.bricksAceite': 'Marca la aceptación de los términos (arriba) para habilitar el pago.',
+  'checkout.bricksErroCarregar': 'No se pudo cargar Mercado Pago. Recarga la página.',
+  'checkout.bricksErro': 'No se pudo completar el pago. No se cobró nada; inténtalo de nuevo.',
+  'checkout.bricksOutraForma': 'Pagar de otra forma',
+  'checkout.bricksEsperando': 'Esperando el pago… esta pantalla se actualiza sola cuando se confirme.',
+  'checkout.bricksPixTexto': 'Abre la app de tu banco, elige PIX y escanea el código, o usa copiar y pegar. El código vale 30 minutos.',
+  'checkout.bricksBoletoTexto': 'Tu boleto fue generado. Puede tardar hasta 2 días hábiles en acreditarse; los créditos entran solos cuando se pague y puedes cerrar esta página.',
+  'checkout.bricksAbrirBoleto': 'Abrir boleto',
+  'checkout.bricksExpirou': 'El pago no se completó (el PIX pudo haber vencido). Genera uno nuevo.',
+  'checkout.pixCopiaCola': 'Código PIX copiar y pegar',
+  'checkout.copiar': 'Copiar',
+  'checkout.pixCopiado': '¡Código PIX copiado!',
+  'checkout.pixCopiarErro': 'No se pudo copiar. Selecciona y copia manualmente.',
+});
+
 export const TEXTOS = { pt, en, es };

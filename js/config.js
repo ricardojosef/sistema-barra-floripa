@@ -45,7 +45,7 @@ export const CONFIG = {
     //             docs/PAGAMENTOS3.md, "Pagamento dentro do site").
     mercadoPagoCheckout: 'pro',
     // Vazio = botão PayPal escondido em produção.
-    paypalClientId: 'Aao0ThchpN3GqbSn1FZtMTvotvCYm5aTbcEa4dqJ7CHVb4Bk3BqxTTr9DX7beO7sfuRaJjjC9rtPDJ0e',
+    paypalClientId: 'BAAnQifRhe1xBu6wKxfbOOD81a8WDFzdutsTBn7JN79ZCwriDTwfumQGR398sqlOY76WKuAis9QOzw5KHM',
     pixChave: 'contato@barrafloripa.com.br',
     pixBeneficiario: 'BARRA FLORIPA SURF',
     pixCidade: 'FLORIANOPOLIS',

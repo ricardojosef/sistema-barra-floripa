@@ -217,6 +217,7 @@ async function aplicarCupom(ev) {
     montarResumo();
     if (metodoAtual === 'pix') await prepararPix();
     if (metodoAtual === 'cartao') montarParcelas();
+    if (metodoAtual === 'mercadopago' && usaBricks()) await prepararBrick({ recriar: true });
     return;
   }
 
@@ -234,6 +235,7 @@ async function aplicarCupom(ev) {
     montarResumo();
     if (metodoAtual === 'pix') await prepararPix();
     if (metodoAtual === 'cartao') montarParcelas();
+    if (metodoAtual === 'mercadopago' && usaBricks()) await prepararBrick({ recriar: true });
   } catch (err) {
     restaurar();
     status.className = 'texto-min mt-8 texto-perigo';
@@ -269,6 +271,7 @@ async function selecionarMetodo(id) {
   if (id === 'pix') await prepararPix();
   if (id === 'cartao') montarParcelas();
   if (id === 'paypal' && CONFIG.MODO_PAGAMENTO === 'real') await prepararPaypalReal();
+  if (id === 'mercadopago' && usaBricks()) await prepararBrick();
 }
 
 /** Termos aceitos? Senão destaca a caixa e avisa. */
@@ -437,6 +440,189 @@ async function prepararPaypalReal() {
     container.innerHTML = '';
     container.append(el('p', { class: 'texto-peq texto-perigo', text: err.message }));
   }
+}
+
+/* --------------------------------------------------------------------------
+   Mercado Pago — Checkout Bricks (pagamento dentro do site)
+   -------------------------------------------------------------------------- */
+
+let brick = null;              // controlador do Payment Brick
+let brickValor = null;         // valor com que o Brick foi desenhado
+let pendenteMP = false;        // PIX/boleto gerado, esperando o pagamento
+let pararObservacaoMP = null;
+
+async function desmontarBrick() {
+  const atual = brick;
+  brick = null;
+  brickValor = null;
+  try { await atual?.unmount(); } catch { /* já desmontado */ }
+}
+
+/** Trava o cupom enquanto um PIX/boleto está aberto (o valor já foi gerado). */
+function travarCupom(travar) {
+  qs('#btn-cupom').disabled = travar;
+  if (!cupomAplicado) qs('#cupom-codigo').disabled = travar;
+}
+
+/**
+ * Desenha (ou redesenha) o formulário do Mercado Pago. Só aparece depois do
+ * aceite dos termos; com cupom de 100% vira um botão de confirmar.
+ */
+async function prepararBrick({ recriar = false } = {}) {
+  if (pendenteMP) return;
+  const area = qs('#mp-bricks-area');
+  const pro = qs('#mp-pro-area');
+  const status = qs('#mp-brick-status');
+
+  if (valorAPagar() <= 0) {
+    await desmontarBrick();
+    area.classList.add('oculto');
+    pro.classList.remove('oculto');
+    qs('#btn-mercadopago').textContent = t('checkout.confirmarGratis');
+    return;
+  }
+  pro.classList.add('oculto');
+  area.classList.remove('oculto');
+
+  if (!qs('#aceite-termos').checked) {
+    await desmontarBrick();
+    qs('#mp-brick').innerHTML = '';
+    status.innerHTML = `<div class="alerta alerta-info texto-peq">${icone('alerta')}<span>${escapar(t('checkout.bricksAceite'))}</span></div>`;
+    return;
+  }
+  if (brick && !recriar && brickValor === valorAPagar()) return;
+
+  await desmontarBrick();
+  qs('#mp-brick').innerHTML = '';
+  status.innerHTML = '<div class="vazio"><span class="spinner escuro"></span></div>';
+  try {
+    brickValor = valorAPagar();
+    brick = await montarPaymentBrick('mp-brick', {
+      valor: brickValor,
+      email: usuario.email,
+      idioma: idiomaAtual(),
+      aoPronto: () => { status.innerHTML = ''; },
+      aoEnviar: enviarBrick,
+      aoErro: (erro) => console.error('[checkout] Brick do Mercado Pago:', erro),
+    });
+  } catch (err) {
+    brick = null;
+    status.innerHTML = '';
+    status.append(el('p', { class: 'texto-peq texto-perigo', text: err.message || t('checkout.bricksErroCarregar') }));
+    console.error('[checkout] não foi possível desenhar o Brick:', err);
+  }
+}
+
+/** O aluno clicou em pagar no formulário do Mercado Pago. */
+async function enviarBrick(formData) {
+  try {
+    await garantirCompra('mercadopago');
+    const resultado = await pagarComBrick(compra.id, formData);
+    // Fora do callback do Brick: ele ainda está terminando a animação.
+    setTimeout(() => tratarResultadoBrick(resultado), 0);
+  } catch (err) {
+    console.error('[checkout] pagamento pelo Brick:', err);
+    toast(err instanceof ErroPagamento ? err.message : t('checkout.bricksErro'), 'erro', 7000);
+    compra = null;
+    setTimeout(() => prepararBrick({ recriar: true }), 0);
+  }
+}
+
+async function tratarResultadoBrick(r) {
+  const compraId = compra.id;
+  if (['approved', 'authorized', 'in_process'].includes(r.status)) {
+    // Cartão aprovado já foi creditado pelo servidor; em análise, espera o webhook.
+    await desmontarBrick();
+    location.href = `checkout.html?compra=${encodeURIComponent(compraId)}`;
+    return;
+  }
+  if (r.status === 'pending' && (r.pix || r.boletoUrl)) {
+    await desmontarBrick();
+    mostrarPendenteMP(r, compraId);
+    return;
+  }
+  // Recusado: a próxima tentativa nasce numa compra nova.
+  toast(mensagemRecusaMP(r.statusDetail), 'erro', 9000);
+  compra = null;
+  await prepararBrick({ recriar: true });
+}
+
+/** PIX (QR Code) ou boleto gerados: mostra e espera o webhook confirmar. */
+function mostrarPendenteMP(r, compraId) {
+  pendenteMP = true;
+  travarCupom(true);
+  qs('#mp-brick').innerHTML = '';
+  const status = qs('#mp-brick-status');
+  status.innerHTML = '';
+
+  const outraForma = el('button', {
+    type: 'button',
+    class: 'btn btn-claro btn-bloco mt-16',
+    text: t('checkout.bricksOutraForma'),
+    onclick: () => {
+      pararObservacaoMP?.();
+      pararObservacaoMP = null;
+      pendenteMP = false;
+      travarCupom(false);
+      compra = null;
+      prepararBrick({ recriar: true });
+    },
+  });
+  const esperando = el('div', { class: 'alerta alerta-info texto-peq mt-16' }, [
+    el('span', { class: 'spinner escuro' }),
+    el('span', { text: t('checkout.bricksEsperando') }),
+  ]);
+
+  if (r.pix) {
+    const codigo = el('input', { type: 'text', readonly: 'readonly', value: r.pix.qrCode || '', 'aria-label': t('checkout.pixCopiaCola') });
+    status.append(el('div', { class: 'pix-area' }, [
+      el('p', { class: 'texto-peq texto-cinza mb-16', text: t('checkout.bricksPixTexto') }),
+      r.pix.qrCodeBase64
+        ? el('div', { class: 'pix-qr' }, [el('img', { src: `data:image/png;base64,${r.pix.qrCodeBase64}`, alt: 'QR Code PIX', width: 200, height: 200 })])
+        : null,
+      el('div', { class: 'pix-codigo' }, [
+        codigo,
+        el('button', {
+          type: 'button',
+          class: 'btn btn-secundario btn-peq',
+          text: t('checkout.copiar'),
+          onclick: async () => {
+            const ok = await copiar(codigo.value);
+            toast(ok ? t('checkout.pixCopiado') : t('checkout.pixCopiarErro'), ok ? 'sucesso' : 'erro');
+          },
+        }),
+      ]),
+      esperando,
+      outraForma,
+    ]));
+  } else {
+    status.append(el('div', { class: 'texto-centro' }, [
+      el('p', { class: 'texto-peq texto-cinza mb-16', text: t('checkout.bricksBoletoTexto') }),
+      el('a', { class: 'btn btn-primario btn-bloco', href: r.boletoUrl, target: '_blank', rel: 'noopener', text: t('checkout.bricksAbrirBoleto') }),
+      el('a', { class: 'btn btn-claro btn-bloco mt-8', href: 'dashboard.html', text: t('checkout.irArea') }),
+      esperando,
+      outraForma,
+    ]));
+  }
+  status.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+  let concluido = false;
+  const parar = observar('compras', { alunoId: usuario.id }, async (lista) => {
+    const atual = lista.find((c) => c.id === compraId);
+    if (!atual || concluido) return;
+    if (atual.status === 'pago') {
+      concluido = true;
+      pararObservacaoMP?.();
+      pararObservacaoMP = null;
+      pendenteMP = false;
+      await mostrarSucesso(atual);
+    } else if (atual.status === 'recusado' || atual.status === 'cancelado') {
+      concluido = true;
+      toast(t('checkout.bricksExpirou'), 'aviso', 8000);
+      outraForma.click();
+    }
+  });
+  pararObservacaoMP = typeof parar === 'function' ? parar : null;
 }
 
 /* --------------------------------------------------------------------------
@@ -617,7 +803,11 @@ async function iniciar() {
   montarResumo();
   montarMetodos();
 
-  qs('#aceite-termos').addEventListener('change', () => qs('#linha-termos').classList.remove('erro-aceite'));
+  qs('#aceite-termos').addEventListener('change', () => {
+    qs('#linha-termos').classList.remove('erro-aceite');
+    // O formulário do Mercado Pago só aparece depois do aceite.
+    if (metodoAtual === 'mercadopago' && usaBricks()) prepararBrick();
+  });
   qs('#form-cupom').addEventListener('submit', aplicarCupom);
 
   // Listeners do cartão
