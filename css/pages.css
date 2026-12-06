@@ -2176,3 +2176,14 @@ html, body { max-width: 100%; }
   font-size: 0.75rem;
   font-weight: 700;
 }
+
+/* Admin → Notificações: quem recebe cada aviso da escola */
+.tabela-notificacoes td { text-align: center; }
+.tabela-notificacoes th:not(:first-child) { text-align: center; }
+.tabela-notificacoes tbody th {
+  text-transform: none; white-space: normal; min-width: 220px; text-align: left;
+  background: var(--branco); font-family: inherit; font-size: 0.9rem; font-weight: 600;
+  letter-spacing: normal; color: var(--cinza-900, #111); border-top: 1px solid var(--cinza-200);
+}
+.tabela-notificacoes .notif-desc { display: block; font-weight: 400; color: var(--cinza-600, #666); font-size: 0.8rem; margin-top: 2px; }
+.tabela-notificacoes .notif-na { color: var(--cinza-400, #bbb); }

@@ -24,6 +24,7 @@ import {
   listarJustificativas, aprovarJustificativa, recusarJustificativa, abrirAnexo, ErroJustificativa,
 } from '../justificativas.js';
 import { DEFAULTS } from '../config.js';
+import { EVENTOS_ESCOLA, DESTINOS, configNotificacoes, lerListaEmails } from '../eventos-escola.js';
 import { recalcularVagas } from '../agenda.js';
 import { lotesVigentes, lancarCreditoAvulso, rotuloMotivo } from '../creditos.js';
 import {
@@ -1101,6 +1102,80 @@ async function analisar(j, aprovar) {
 }
 
 /* --------------------------------------------------------------------------
+   Notificações da escola (quem recebe cada aviso por e-mail)
+   -------------------------------------------------------------------------- */
+
+async function montarNotificacoes() {
+  const [salva, usuarios] = await Promise.all([
+    obter('configPrivada', 'notificacoes'),
+    listar('usuarios', { papel: 'admin' }),
+  ]);
+  const config = configNotificacoes(salva || {});
+  const colunas = Object.keys(DESTINOS);
+
+  const tabela = qs('#tabela-notificacoes');
+  tabela.innerHTML = '';
+  tabela.append(el('thead', {}, [el('tr', {}, [
+    el('th', { text: 'Acontecimento' }),
+    ...colunas.map((d) => el('th', { text: DESTINOS[d] })),
+  ])]));
+  const corpo = el('tbody');
+  for (const evento of EVENTOS_ESCOLA) {
+    corpo.append(el('tr', {}, [
+      el('th', { scope: 'row' }, [evento.nome, el('span', { class: 'notif-desc', text: evento.descricao })]),
+      ...colunas.map((d) => el('td', {}, [
+        evento.destinos.includes(d)
+          ? el('input', {
+            type: 'checkbox',
+            'aria-label': `${evento.nome}: ${DESTINOS[d]}`,
+            dataset: { evento: evento.id, destino: d },
+            checked: config.eventos[evento.id][d] ? 'checked' : false,
+          })
+          : el('span', { class: 'notif-na', title: 'Não se aplica a este acontecimento', text: '—' }),
+      ])),
+    ]));
+  }
+  tabela.append(corpo);
+
+  qs('#notif-extras').value = config.emailsExtras.join(', ');
+  const admins = usuarios.filter((u) => u.ativo !== false && u.email);
+  qs('#notif-admins').textContent = admins.length
+    ? `Administradores hoje: ${admins.map((a) => `${a.nome} (${a.email})`).join(', ')}.`
+    : 'Nenhum administrador com e-mail cadastrado.';
+}
+
+async function salvarNotificacoes(btn) {
+  const { validos, invalidos } = lerListaEmails(qs('#notif-extras').value);
+  if (invalidos.length) {
+    toast(`E-mail inválido: ${invalidos.join(', ')}`, 'erro', 6000);
+    return;
+  }
+
+  const eventos = {};
+  qsa('#tabela-notificacoes input[type="checkbox"]').forEach((caixa) => {
+    eventos[caixa.dataset.evento] ??= {};
+    eventos[caixa.dataset.evento][caixa.dataset.destino] = caixa.checked;
+  });
+  const usaExtras = Object.values(eventos).some((e) => e.extras);
+
+  const restaurar = botaoCarregando(btn, 'Salvando...');
+  try {
+    const dados = { emailsExtras: validos, eventos, atualizadoEm: new Date().toISOString() };
+    if (await obter('configPrivada', 'notificacoes')) await atualizar('configPrivada', 'notificacoes', dados);
+    else await criar('configPrivada', { id: 'notificacoes', ...dados });
+    restaurar();
+    qs('#notif-extras').value = validos.join(', ');
+    toast(usaExtras && !validos.length
+      ? 'Salvo. Atenção: a coluna "E-mails extras" está marcada, mas nenhum e-mail extra foi informado.'
+      : 'Notificações salvas.', usaExtras && !validos.length ? 'aviso' : 'sucesso', 6000);
+  } catch (err) {
+    restaurar();
+    console.error('[admin] erro ao salvar notificações:', err);
+    toast('Não foi possível salvar as notificações.', 'erro');
+  }
+}
+
+/* --------------------------------------------------------------------------
    Inicialização
    -------------------------------------------------------------------------- */
 
@@ -1119,6 +1194,8 @@ async function iniciar() {
       qsa('#abas-admin .aba').forEach((b) => b.classList.toggle('ativa', b === btn));
       qsa('.painel-conteudo > .painel-aba').forEach((p) => p.classList.toggle('ativo', p.dataset.painel === btn.dataset.aba));
       history.replaceState(null, '', `admin.html#${btn.dataset.aba}`);
+      // Com muitas abas a barra rola de lado: traz a aba escolhida para a vista.
+      btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   });
 
@@ -1127,6 +1204,7 @@ async function iniciar() {
   qs('#btn-salvar-precos').addEventListener('click', (ev) => salvarPrecos(ev.currentTarget));
   qs('#btn-salvar-locais').addEventListener('click', (ev) => salvarLocais(ev.currentTarget));
   qs('#btn-salvar-horarios').addEventListener('click', (ev) => salvarHorarios(ev.currentTarget));
+  qs('#btn-salvar-notificacoes').addEventListener('click', (ev) => salvarNotificacoes(ev.currentTarget));
   qs('#form-professor').addEventListener('submit', adicionarProfessorUI);
   qs('#form-local').addEventListener('submit', adicionarLocal);
   qs('#form-aviso').addEventListener('submit', publicarAviso);
@@ -1175,6 +1253,7 @@ async function iniciar() {
       montarHorarios(),
       montarCupons(),
       montarJustificativas(),
+      montarNotificacoes(),
     ]);
     // Link direto para uma aba (ex.: e-mail "nova justificativa" -> admin.html#justificativas).
     const aba = location.hash.replace('#', '');

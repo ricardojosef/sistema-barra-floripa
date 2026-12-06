@@ -59,6 +59,7 @@
         <button class="aba" data-aba="locais" type="button"><span data-icone="local"></span>Locais</button>
         <button class="aba" data-aba="avisos" type="button"><span data-icone="megafone"></span>Avisos</button>
         <button class="aba" data-aba="horarios" type="button"><span data-icone="relogio"></span>Horários</button>
+        <button class="aba" data-aba="notificacoes" type="button"><span data-icone="email"></span>Notificações</button>
       </div>
 
       <!-- PROFESSORES -->
@@ -372,6 +373,33 @@
       </section>
 
       <!-- HORÁRIOS -->
+      <!-- NOTIFICAÇÕES DA ESCOLA -->
+      <section class="painel-aba" data-painel="notificacoes">
+        <div class="card">
+          <div class="card-titulo"><h3>Avisos por e-mail para a escola</h3></div>
+          <p class="texto-peq texto-cinza mb-16">
+            Escolha quem da equipe recebe um e-mail a cada acontecimento. Os
+            e-mails do <strong>aluno</strong> (boas-vindas, pagamento, aula
+            confirmada ou cancelada) continuam indo sempre para ele. Os avisos
+            saem em até 2 minutos depois do acontecimento.
+          </p>
+          <div class="tabela-wrap">
+            <table class="tabela tabela-semana tabela-notificacoes" id="tabela-notificacoes"></table>
+          </div>
+
+          <div class="campo mt-24">
+            <label for="notif-extras">E-mails extras</label>
+            <textarea id="notif-extras" rows="2" placeholder="recepcao@escola.com.br, dono@escola.com.br"></textarea>
+            <span class="dica">Quem recebe na coluna "E-mails extras" — por exemplo, o e-mail da recepção. Separe por vírgula ou um por linha.</span>
+          </div>
+          <p class="texto-peq texto-cinza mb-16" id="notif-admins"></p>
+
+          <button class="btn btn-primario" id="btn-salvar-notificacoes" type="button">
+            Salvar notificações
+          </button>
+        </div>
+      </section>
+
       <section class="painel-aba" data-painel="horarios">
         <div class="card">
           <div class="card-titulo"><h3>Grade de horários e capacidade</h3></div>

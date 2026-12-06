@@ -72,7 +72,7 @@ const tipoAula = (aula) => (aula.tipo === 'individual' ? 'Aula particular' : 'Au
  * Monta o e-mail com cabeçalho, corpo, botão e rodapé.
  * `blocos` é uma lista de strings HTML já escapadas (use `p()` e `tabela()`).
  */
-function moldura({ titulo, blocos, botao = null }) {
+function moldura({ titulo, blocos, botao = null, rodape = 'Este é um e-mail automático sobre a sua conta na escola.' }) {
   const botaoHtml = botao
     ? `<p style="margin:28px 0 8px">
          <a href="${escapar(botao.url)}" style="background:${LARANJA};color:#fff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:6px;display:inline-block">${escapar(botao.texto)}</a>
@@ -94,7 +94,7 @@ function moldura({ titulo, blocos, botao = null }) {
         <tr><td style="padding:16px 24px;background:#fdf8f2;font-size:12px;color:#888;line-height:1.5">
           ${escapar(ESCOLA.nome)} · WhatsApp ${escapar(ESCOLA.whatsapp)}<br>
           ${escapar(ESCOLA.endereco)}<br>
-          Este é um e-mail automático sobre a sua conta na escola.
+          ${escapar(rodape)}
         </td></tr>
       </table>
     </td></tr>
@@ -323,11 +323,12 @@ function justificativaRecebida({ admin, justificativa }) {
     html: moldura({
       titulo: 'Nova justificativa para analisar',
       blocos: [
-        p(`Olá, ${escapar(primeiroNome(admin.nome))}! Um aluno enviou uma justificativa:`),
+        p(`${ola(admin?.nome)}Um aluno enviou uma justificativa:`),
         tabela(linhas),
         `<div style="border-left:4px solid ${LARANJA};background:#fff3e9;padding:12px 16px;margin:0 0 16px">${escapar(justificativa.texto).replace(/\n/g, '<br>')}</div>`,
       ],
       botao: { texto: 'Analisar no painel', url },
+      rodape: RODAPE_ESCOLA,
     }),
     texto: `Nova justificativa de ${justificativa.alunoNome}:\n\n${tabelaTexto(linhas)}\n\n${justificativa.texto}\n\nAnalisar: ${url}`,
   };
@@ -355,7 +356,149 @@ function professorReatribuido({ professor, aula, entrou }) {
   };
 }
 
+/* ---------- avisos para a escola (Admin → Notificações) ---------- */
+
+const RODAPE_ESCOLA = 'Aviso automático do sistema da escola. Para mudar quem recebe: Admin → Notificações.';
+const brl = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0);
+const ola = (nome) => (nome ? `Olá, ${escapar(primeiroNome(nome))}! ` : '');
+
+function formaDePagamento(referencia) {
+  const r = String(referencia || '');
+  if (r.startsWith('MP-')) return 'Mercado Pago';
+  if (r.startsWith('PAYPAL-')) return 'PayPal';
+  if (r.startsWith('CUPOM-')) return 'Cupom de 100% (sem cobrança)';
+  return r || null;
+}
+
+/** Aula curta numa linha: 'sábado, 20 de dezembro de 2026, 08:00'. */
+const aulaEmLinha = (a) => `${dataExtenso(a.data)}, ${a.horario}`;
+
+function escolaNovaVenda({ destinatario, aluno, compra, lancamento }) {
+  const url = `${SITE_URL()}/admin.html#alunos`;
+  const aulas = (compra?.reservas || []).map(aulaEmLinha);
+  const linhas = [
+    ['Aluno', aluno?.nome],
+    ['E-mail', aluno?.email],
+    ['Telefone', aluno?.telefone],
+    ['Plano', lancamento.nomePacote || compra?.nomePacote],
+    ['Créditos', plural(Number(lancamento.delta), 'crédito', 'créditos')],
+    ['Valor pago', compra ? brl(compra.valor) : null],
+    ['Desconto', compra?.desconto ? `${brl(compra.desconto)}${compra.cupomCodigo ? ` (cupom ${compra.cupomCodigo})` : ''}` : null],
+    ['Forma de pagamento', formaDePagamento(compra?.referenciaPagamento)],
+    ['Aulas escolhidas', aulas.length ? aulas.join(' · ') : 'Nenhuma ainda (vai agendar depois)'],
+  ];
+  return {
+    assunto: `Nova venda: ${lancamento.nomePacote || 'plano'} — ${aluno?.nome || 'aluno'}${compra ? ` (${brl(compra.valor)})` : ''}`,
+    html: moldura({
+      titulo: 'Nova venda confirmada',
+      blocos: [p(`${ola(destinatario?.nome)}Um pagamento foi confirmado e os créditos já estão na conta do aluno:`), tabela(linhas)],
+      botao: { texto: 'Abrir o painel', url },
+      rodape: RODAPE_ESCOLA,
+    }),
+    texto: `Nova venda confirmada:\n\n${tabelaTexto(linhas)}\n\nPainel: ${url}`,
+  };
+}
+
+function escolaNovoCadastro({ destinatario, aluno }) {
+  const url = `${SITE_URL()}/admin.html#alunos`;
+  const linhas = [
+    ['Nome', aluno.nome],
+    ['E-mail', aluno.email],
+    ['Telefone', aluno.telefone],
+    ['Nacionalidade', aluno.nacionalidade],
+    ['Idioma', { pt: 'Português', en: 'Inglês', es: 'Espanhol' }[aluno.idioma] || aluno.idioma],
+    ['Entrou com', aluno.googleId ? 'Conta Google' : 'E-mail e senha'],
+  ];
+  return {
+    assunto: `Novo aluno cadastrado: ${aluno.nome}`,
+    html: moldura({
+      titulo: 'Novo aluno cadastrado',
+      blocos: [p(`${ola(destinatario?.nome)}Uma nova conta de aluno foi criada no site:`), tabela(linhas)],
+      botao: { texto: 'Ver alunos no painel', url },
+      rodape: RODAPE_ESCOLA,
+    }),
+    texto: `Novo aluno cadastrado:\n\n${tabelaTexto(linhas)}\n\nPainel: ${url}`,
+  };
+}
+
+function escolaAgendamento({ destinatario, aula, totalNaTurma }) {
+  const url = `${SITE_URL()}/professor.html`;
+  const linhas = [
+    ['Aluno', aula.alunoNome],
+    ['Data', dataExtenso(aula.data)],
+    ['Horário', faixa(aula)],
+    ['Tipo', tipoAula(aula)],
+    ['Local', aula.localNome],
+    ['Professor', aula.professorNome],
+    ['Alunos na turma', String(totalNaTurma)],
+  ];
+  return {
+    assunto: `Aula agendada: ${aula.alunoNome} — ${aulaEmLinha(aula)}`,
+    html: moldura({
+      titulo: 'Nova aula agendada',
+      blocos: [p(`${ola(destinatario?.nome)}Um aluno marcou aula:`), tabela(linhas)],
+      botao: { texto: 'Ver as turmas', url },
+      rodape: RODAPE_ESCOLA,
+    }),
+    texto: `Nova aula agendada:\n\n${tabelaTexto(linhas)}\n\nTurmas: ${url}`,
+  };
+}
+
+function escolaCancelamento({ destinatario, aula, totalNaTurma }) {
+  const url = `${SITE_URL()}/professor.html`;
+  const linhas = [
+    ['Aluno', aula.alunoNome],
+    ['Data', dataExtenso(aula.data)],
+    ['Horário', faixa(aula)],
+    ['Tipo', tipoAula(aula)],
+    ['Professor', aula.professorNome],
+    ['Motivo', aula.motivoCancelamento],
+    ['Cancelado em', aula.canceladoEm ? dataCurta(aula.canceladoEm) : null],
+    ['Alunos que continuam', String(totalNaTurma)],
+  ];
+  return {
+    assunto: `Aluno cancelou: ${aula.alunoNome} — ${aulaEmLinha(aula)}`,
+    html: moldura({
+      titulo: 'Um aluno cancelou a aula',
+      blocos: [p(`${ola(destinatario?.nome)}Este aluno desmarcou a aula pelo site (o crédito voltou para ele):`), tabela(linhas)],
+      botao: { texto: 'Ver as turmas', url },
+      rodape: RODAPE_ESCOLA,
+    }),
+    texto: `Um aluno cancelou a aula:\n\n${tabelaTexto(linhas)}\n\nTurmas: ${url}`,
+  };
+}
+
+function escolaReservaFalhou({ destinatario, aluno, compra }) {
+  const url = `${SITE_URL()}/admin.html#alunos`;
+  const falhas = (compra.reservaFalhas || []).map((f) => `${aulaEmLinha(f)}${f.erro ? ` (${f.erro})` : ''}`);
+  const linhas = [
+    ['Aluno', aluno?.nome],
+    ['E-mail', aluno?.email],
+    ['Telefone', aluno?.telefone],
+    ['Plano', compra.nomePacote],
+    ['Aulas não agendadas', falhas.join(' · ')],
+  ];
+  return {
+    assunto: `Atenção: aula paga não agendada — ${aluno?.nome || 'aluno'}`,
+    html: moldura({
+      titulo: 'Aula paga que não foi agendada',
+      blocos: [
+        p(`${ola(destinatario?.nome)}O pagamento foi confirmado e os créditos estão na conta do aluno, mas estas aulas não puderam ser agendadas (a turma lotou antes da confirmação). Vale entrar em contato para remarcar:`),
+        tabela(linhas),
+      ],
+      botao: { texto: 'Abrir o painel', url },
+      rodape: RODAPE_ESCOLA,
+    }),
+    texto: `Aula paga que não foi agendada:\n\n${tabelaTexto(linhas)}\n\nPainel: ${url}`,
+  };
+}
+
 export {
+  escolaNovaVenda,
+  escolaNovoCadastro,
+  escolaAgendamento,
+  escolaCancelamento,
+  escolaReservaFalhou,
   justificativaRecebida,
   professorReatribuido,
   boasVindas,

@@ -12,7 +12,13 @@
  *   agendamentos  cancelado (canceladoEm)       -> aviso ao aluno (+ professor, se foi o aluno)
  *   agendamentos  professor trocado (atribuidoEm) -> professor novo e antigo
  *   mensagens     criada                        -> recado da equipe ao aluno
- *   justificativas criada                       -> administradores
+ *   justificativas criada                       -> escola (Admin → Notificações)
+ *   compras       aula paga não agendada        -> escola (Admin → Notificações)
+ *
+ * Além do aluno e do professor, a escola recebe avisos de venda, cadastro,
+ * agendamento, cancelamento etc. Quem recebe cada um (professor da aula,
+ * administradores, e-mails extras) é escolhido em Admin → Notificações e fica
+ * em configPrivada/notificacoes — ver js/eventos-escola.js.
  *
  * O site não muda nada e não manda e-mail: continua só gravando no banco.
  *
@@ -24,6 +30,7 @@
 
 import { Firestore } from './firestore.js';
 import * as modelos from './modelos-email.js';
+import { configNotificacoes } from '../../js/eventos-escola.js';
 
 // Procura eventos dos últimos 20 min: cobre voltas que falharam e celulares
 // com relógio um pouco errado, sem gastar leituras demais (cada evento é
@@ -136,45 +143,117 @@ async function detalharAula(ctx, aula) {
   return { aula: { ...aula, professorNome: prof?.nome || null, localNome }, prof };
 }
 
+/* ---------- avisos para a escola (Admin → Notificações) ---------- */
+
+/** Escolha do admin + padrões de cada evento (lida uma vez por volta). */
+async function configEscola(ctx) {
+  if (!ctx.configEscola) {
+    ctx.configEscola = (async () => configNotificacoes(await lerComCache(ctx, 'configPrivada', 'notificacoes')))();
+  }
+  return ctx.configEscola;
+}
+
+async function administradores(ctx) {
+  if (!ctx.admins) {
+    ctx.admins = ctx.db.consultar('usuarios', [['papel', '==', 'admin'], ['ativo', '==', true]]);
+  }
+  return ctx.admins;
+}
+
+/** Hash curto e estável do e-mail: identifica o destinatário no registro `emails`. */
+function hashCurto(texto) {
+  let h = 0x811c9dc5;
+  for (const c of String(texto)) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h.toString(36);
+}
+
+/**
+ * Quem da escola recebe `eventoId`: administradores e/ou e-mails extras,
+ * conforme Admin → Notificações. `jaAvisados` (e-mails) evita mandar dois
+ * e-mails à mesma pessoa no mesmo evento (ex.: professor que também é admin).
+ */
+async function destinatariosEscola(ctx, eventoId, jaAvisados = []) {
+  const config = await configEscola(ctx);
+  const escolha = config.eventos[eventoId] || {};
+  const lista = [];
+  if (escolha.admins) {
+    for (const admin of await administradores(ctx)) {
+      if (admin.email) lista.push({ email: String(admin.email).toLowerCase(), nome: admin.nome });
+    }
+  }
+  if (escolha.extras) config.emailsExtras.forEach((email) => lista.push({ email, nome: null }));
+
+  const vistos = new Set(jaAvisados.filter(Boolean).map((e) => String(e).toLowerCase()));
+  return lista.filter((d) => !vistos.has(d.email) && vistos.add(d.email));
+}
+
+/** Manda o aviso da escola a cada destinatário (um registro em `emails` por pessoa). */
+async function avisarEscola(ctx, chave, eventoId, montar, jaAvisados = []) {
+  for (const destinatario of await destinatariosEscola(ctx, eventoId, jaAvisados)) {
+    await enviar(ctx, chave, `escola-${eventoId}-${hashCurto(destinatario.email)}`, destinatario.email, montar(destinatario));
+  }
+}
+
+/** O professor da aula recebe o aviso deste evento? (Admin → Notificações) */
+async function professorRecebe(ctx, eventoId) {
+  return (await configEscola(ctx)).eventos[eventoId]?.professor === true;
+}
+
 /* ---------- eventos ---------- */
 
 async function boasVindas(ctx, chave, aluno) {
   await enviar(ctx, chave, 'boas-vindas', aluno.email, modelos.boasVindas({ aluno }));
+  await avisarEscola(ctx, chave, 'cadastro', (destinatario) => modelos.escolaNovoCadastro({ destinatario, aluno }));
 }
 
 async function creditos(ctx, chave, lancamento) {
   const aluno = await usuario(ctx, lancamento.alunoId);
-  if (!aluno) return;
-  await enviar(ctx, chave, 'creditos', aluno.email, modelos.creditosAdicionados({ aluno, lancamento }));
+  if (aluno) {
+    await enviar(ctx, chave, 'creditos', aluno.email, modelos.creditosAdicionados({ aluno, lancamento }));
+  }
+  if (lancamento.motivo === 'compra') {
+    const compra = idValido(lancamento.compraId) ? await ctx.db.ler('compras', lancamento.compraId) : null;
+    await avisarEscola(ctx, chave, 'venda', (destinatario) =>
+      modelos.escolaNovaVenda({ destinatario, aluno, compra, lancamento }));
+  }
 }
 
 async function agendamento(ctx, chave, dados) {
-  const [aluno, { aula, prof }, horas, total] = await Promise.all([
+  const [aluno, { aula, prof }, horas, total, avisaProfessor] = await Promise.all([
     usuario(ctx, dados.alunoId),
     detalharAula(ctx, dados),
     horasMinimasCancelamento(ctx),
     alunosNaTurma(ctx, dados),
+    professorRecebe(ctx, 'agendamento'),
   ]);
+  const professorAvisado = avisaProfessor && prof?.email ? prof.email : null;
   await Promise.all([
     aluno && enviar(ctx, chave, 'agendamento-aluno', aluno.email,
       modelos.agendamentoConfirmado({ aluno, aula, horasCancelamento: horas })),
-    prof && enviar(ctx, chave, 'agendamento-professor', prof.email,
+    professorAvisado && enviar(ctx, chave, 'agendamento-professor', prof.email,
       modelos.professorNovoAluno({ professor: prof, aula, totalNaTurma: total })),
   ]);
+  await avisarEscola(ctx, chave, 'agendamento', (destinatario) =>
+    modelos.escolaAgendamento({ destinatario, aula, totalNaTurma: total }), [professorAvisado]);
 }
 
 async function cancelamento(ctx, chave, dados) {
   const [aluno, { aula, prof }] = await Promise.all([usuario(ctx, dados.alunoId), detalharAula(ctx, dados)]);
-  const envios = [
-    aluno && enviar(ctx, chave, 'cancelamento-aluno', aluno.email, modelos.aulaCanceladaAluno({ aluno, aula })),
-  ];
-  // O professor só é avisado quando o cancelamento partiu do aluno.
-  if (prof && dados.canceladoPorPapel === 'aluno') {
-    const total = await alunosNaTurma(ctx, dados);
-    envios.push(enviar(ctx, chave, 'cancelamento-professor', prof.email,
-      modelos.professorCancelamento({ professor: prof, aula, totalNaTurma: total })));
+  if (aluno) {
+    await enviar(ctx, chave, 'cancelamento-aluno', aluno.email, modelos.aulaCanceladaAluno({ aluno, aula }));
   }
-  await Promise.all(envios);
+  // A escola só é avisada quando o cancelamento partiu do aluno: quando foi
+  // a equipe, ela já sabe.
+  if (dados.canceladoPorPapel !== 'aluno') return;
+
+  const total = await alunosNaTurma(ctx, dados);
+  const professorAvisado = (await professorRecebe(ctx, 'cancelamento')) && prof?.email ? prof.email : null;
+  if (professorAvisado) {
+    await enviar(ctx, chave, 'cancelamento-professor', prof.email,
+      modelos.professorCancelamento({ professor: prof, aula, totalNaTurma: total }));
+  }
+  await avisarEscola(ctx, chave, 'cancelamento', (destinatario) =>
+    modelos.escolaCancelamento({ destinatario, aula, totalNaTurma: total }), [professorAvisado]);
 }
 
 async function reatribuicao(ctx, chave, dados) {
@@ -198,17 +277,19 @@ async function mensagem(ctx, chave, dados) {
 }
 
 async function justificativa(ctx, chave, dados) {
-  const admins = await ctx.db.consultar('usuarios', [['papel', '==', 'admin'], ['ativo', '==', true]]);
-  // Um envio por vez: são poucos administradores.
-  for (const admin of admins) {
-    await enviar(ctx, chave, `justificativa-admin-${admin.id}`, admin.email,
-      modelos.justificativaRecebida({ admin, justificativa: dados }));
-  }
+  await avisarEscola(ctx, chave, 'justificativa', (destinatario) =>
+    modelos.justificativaRecebida({ admin: destinatario, justificativa: dados }));
+}
+
+async function reservaFalhou(ctx, chave, compra) {
+  const aluno = await usuario(ctx, compra.alunoId);
+  await avisarEscola(ctx, chave, 'reservaFalhou', (destinatario) =>
+    modelos.escolaReservaFalhou({ destinatario, aluno, compra }));
 }
 
 /** Lê o banco e devolve a lista de eventos recentes, do mais antigo ao mais novo. */
 async function eventosRecentes(db, desde) {
-  const [usuarios, lancamentos, criados, cancelados, trocados, mensagens, justificativas] = await Promise.all([
+  const [usuarios, lancamentos, criados, cancelados, trocados, mensagens, justificativas, compras] = await Promise.all([
     db.consultar('usuarios', [['criadoEm', '>=', desde]]),
     db.consultar('creditos', [['criadoEm', '>=', desde]]),
     db.consultar('agendamentos', [['criadoEm', '>=', desde]]),
@@ -216,6 +297,7 @@ async function eventosRecentes(db, desde) {
     db.consultar('agendamentos', [['atribuidoEm', '>=', desde]]),
     db.consultar('mensagens', [['criadoEm', '>=', desde]]),
     db.consultar('justificativas', [['criadoEm', '>=', desde]]),
+    db.consultar('compras', [['atualizadoEm', '>=', desde]]),
   ]);
 
   const eventos = [];
@@ -249,6 +331,13 @@ async function eventosRecentes(db, desde) {
 
   for (const m of mensagens) add(`mensagens/${m.id}`, m.criadoEm, mensagem, m);
   for (const j of justificativas) add(`justificativas/${j.id}`, j.criadoEm, justificativa, j);
+
+  // Compra paga cujas aulas escolhidas não couberam mais na turma.
+  for (const c of compras) {
+    if (['falhou', 'parcial'].includes(c.reservaStatus) && c.reservaFalhas?.length) {
+      add(`compras/${c.id}/reserva`, c.atualizadoEm, reservaFalhou, c);
+    }
+  }
 
   return eventos.sort((a, b) => a.quando.localeCompare(b.quando));
 }

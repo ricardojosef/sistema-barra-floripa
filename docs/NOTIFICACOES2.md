@@ -22,15 +22,28 @@ Worker consulta o que mudou nos últimos 20 min
   → registra em emails/{id} (status, destinatário, erro)
 ```
 
-| Evento | Quem recebe |
+**E-mails do aluno** (sempre vão para ele):
+
+| Evento | Aluno recebe |
 |---|---|
-| Conta de aluno criada | Aluno (boas-vindas) |
-| Créditos de compra ou ajuste manual | Aluno |
-| Aula agendada | Aluno + professor atribuído |
-| Aula cancelada | Aluno (+ professor, se foi o aluno quem cancelou) |
-| Mensagem da equipe (inclui aviso "sem aulas" e resposta de justificativa) | Aluno |
-| Justificativa de falta enviada | Administradores |
-| Professor trocado pelo admin | Professor novo e antigo |
+| Conta de aluno criada | Boas-vindas |
+| Créditos de compra ou ajuste manual | Pagamento confirmado / créditos adicionados |
+| Aula agendada | Aula confirmada |
+| Aula cancelada | Aula cancelada |
+| Mensagem da equipe (inclui aviso "sem aulas" e resposta de justificativa) | A mensagem |
+
+**Avisos para a escola**: você escolhe quem recebe cada um em **Admin →
+Notificações** (veja [Avisos para a escola](#avisos-para-a-escola-admin--notificações)):
+
+| Evento | Pode ir para | Padrão |
+|---|---|---|
+| Nova venda (pagamento confirmado) | Administradores, e-mails extras | Administradores + extras |
+| Novo aluno cadastrado | Administradores, e-mails extras | Administradores |
+| Aula agendada | Professor da aula, administradores, e-mails extras | Professor |
+| Aluno cancelou a aula | Professor da aula, administradores, e-mails extras | Professor + administradores |
+| Aula paga que não foi agendada (turma lotou) | Administradores, e-mails extras | Administradores + extras |
+| Justificativa de falta enviada | Administradores, e-mails extras | Administradores |
+| Professor trocado pelo admin | Professor novo e antigo (sempre) | — |
 
 **Diferenças em relação à versão Blaze:**
 - **Atraso de até ~2 minutos.** O e-mail sai na próxima volta, não no mesmo segundo.
@@ -135,6 +148,54 @@ No fim, o terminal deve mostrar `schedule: */2 * * * *`.
 
 ---
 
+## Avisos para a escola (Admin → Notificações)
+
+Além dos e-mails do aluno, a escola pode receber um aviso a cada venda,
+cadastro, aula marcada, cancelamento etc. Quem recebe cada aviso é escolhido
+no painel, sem mexer em código:
+
+1. Entre como administrador → **Administração** → aba **Notificações**.
+2. Em cada acontecimento, marque quem deve receber:
+   - **Professor da aula**: o professor que a escola escolheu para aquela aula (só em "Aula agendada" e "Aluno cancelou a aula").
+   - **Administradores**: todos os usuários com papel de administrador e ativos (a lista aparece logo abaixo da tabela).
+   - **E-mails extras**: os endereços do campo **E-mails extras**, como a recepção ou o dono. Separe por vírgula.
+3. Clique em **Salvar notificações**. Vale a partir da próxima volta, em até 2 minutos.
+
+**Detalhes:**
+- Ninguém recebe o mesmo aviso duas vezes. Um professor que também é admin, ou
+  um admin que também está nos extras, recebe um único e-mail por acontecimento.
+- "Aluno cancelou a aula" só avisa quando **o próprio aluno** cancela. Cancelamentos
+  feitos pela equipe não geram aviso, porque a equipe já sabe.
+- "Aula paga que não foi agendada": o aluno pagou, mas a turma lotou antes da
+  confirmação. Os créditos ficam na conta dele, e é bom a escola entrar em
+  contato para remarcar.
+- Os e-mails extras ficam numa área do banco que só administradores leem
+  (`configPrivada/notificacoes`), e não no `config/app`, que é público.
+- Os textos desses avisos estão em `servidor-cloudflare/src/modelos-email.js`,
+  nas funções que começam com `escola…`.
+
+### Para ligar (uma vez)
+
+São três publicações, nesta ordem:
+
+```bash
+# 1. Regras do banco (libera a área privada usada pela aba Notificações)
+firebase deploy --only firestore:rules
+
+# 2. Servidor (os avisos novos)
+cd servidor-cloudflare
+npx wrangler deploy
+cd ..
+
+# 3. Site (a aba Notificações no Admin): commit + push normalmente
+git push
+```
+
+Sem o passo 1, a aba aparece, mas dá erro ao salvar. Sem o passo 2, a
+escolha fica salva, mas os avisos novos não saem.
+
+---
+
 ## Quando algo der errado
 
 | Sintoma / mensagem | Causa provável | Solução |
@@ -146,6 +207,8 @@ No fim, o terminal deve mostrar `schedule: */2 * * * *`.
 | `status: 'enviado'`, mas o e-mail não chega | Caiu no spam ou o domínio não está verificado | Verifique o domínio (DKIM/DMARC) no Brevo |
 | Nada acontece e não há log | O cron não foi publicado | `npx wrangler deploy` e confira `schedule: */2 * * * *` |
 | `Google OAuth` / `Firestore 403` no log | Problema na chave do Firebase | Veja a tabela de [PAGAMENTOS3.md](PAGAMENTOS3.md#quando-algo-der-errado) |
+| "Não foi possível salvar as notificações" no Admin | Regras do banco antigas | `firebase deploy --only firestore:rules` |
+| A escola não recebe um aviso | Coluna desmarcada em Admin → Notificações, admin inativo ou sem e-mail, ou servidor antigo | Confira a aba e rode `npx wrangler deploy` |
 | Log com `adiados` > 0 | Mais de 40 e-mails pendentes | Normal: saem nas próximas voltas |
 | `Exceeded CPU time limit` em todas as voltas | Muitos eventos de uma vez para o plano grátis | Diminua `MAX_ENVIOS` em `src/emails.js` (ex.: 20) e rode `deploy` |
 | Brevo avisa limite diário | Mais de 300 e-mails no dia | Os que falharem ficam com `status: 'erro'`; considere um plano pago do Brevo |

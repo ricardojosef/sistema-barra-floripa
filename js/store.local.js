@@ -22,7 +22,7 @@ const COLECOES = [
   'usuarios', 'professores', 'pacotes', 'compras', 'creditos',
   'agendamentos', 'locais', 'avisos', 'avisosLidos', 'config',
   'vagas', 'disponibilidade', 'mensagens',
-  'declaracoes', 'justificativas', 'cupons', 'repasses',
+  'declaracoes', 'justificativas', 'cupons', 'repasses', 'configPrivada',
 ];
 
 /* --------------------------------------------------------------------------
