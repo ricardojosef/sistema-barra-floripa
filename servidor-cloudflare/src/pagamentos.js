@@ -145,7 +145,7 @@ async function prepararCompra(req) {
     atualizadoEm: new Date().toISOString(),
   };
   await db.atualizar('compras', compraId, confiavel);
-  return { id: compraId, ...compra, ...confiavel, pagador: { email: usuario.email, nome: usuario.nome } };
+  return { id: compraId, ...compra, ...confiavel, pagador: { email: usuario.email, nome: usuario.nome, cpf: usuario.cpf || null } };
 }
 
 /** Fim do dia, N dias após o pagamento, no horário de Brasília (UTC-3). */
