@@ -314,6 +314,94 @@ async function webhookMP(req) {
   return { ok: true };
 }
 
+/* ---------- Mercado Pago: Checkout Bricks (pagamento dentro do site) ---------- */
+
+const texto = (v, max = 120) => (v === undefined || v === null || v === '' ? undefined : String(v).slice(0, max));
+
+/**
+ * Copia só os campos de pagador que o Mercado Pago usa. Os dados do cartão
+ * nunca chegam aqui: o Brick os troca por um `token` no navegador.
+ */
+function pagadorDoFormulario(payer = {}, compra) {
+  const [primeiro, ...resto] = String(compra.pagador?.nome || '').trim().split(/\s+/);
+  const doc = payer.identification?.number
+    ? { type: texto(payer.identification.type, 10) || 'CPF', number: String(payer.identification.number).replace(/\D/g, '').slice(0, 20) }
+    : (compra.pagador?.cpf ? { type: 'CPF', number: String(compra.pagador.cpf).replace(/\D/g, '') } : undefined);
+  const end = payer.address || {};
+  const endereco = end.zip_code ? {
+    zip_code: texto(end.zip_code, 12),
+    street_name: texto(end.street_name),
+    street_number: texto(end.street_number, 20),
+    neighborhood: texto(end.neighborhood),
+    city: texto(end.city),
+    federal_unit: texto(end.federal_unit, 2),
+  } : undefined;
+  return {
+    email: texto(payer.email, 200) || compra.pagador?.email,
+    first_name: texto(payer.first_name) || primeiro || undefined,
+    last_name: texto(payer.last_name) || resto.join(' ') || undefined,
+    identification: doc,
+    address: endereco,
+  };
+}
+
+/**
+ * Recebe o formulário do Payment Brick e cria o pagamento.
+ * O valor cobrado é sempre o recalculado aqui (o do navegador é ignorado).
+ * Cartão aprovado já credita na hora; PIX e boleto devolvem o QR Code / link
+ * e o crédito entra pelo webhook quando o pagamento cair.
+ */
+async function criarPagamentoMP(req) {
+  const compra = await prepararCompra(req);
+  if (compra.valor <= 0) throw new ErroHttp(400, 'Compra sem valor: use a confirmação gratuita.');
+
+  const form = req.corpo?.formData || {};
+  const metodo = String(form.payment_method_id || '');
+  if (!/^[a-z_]{2,30}$/.test(metodo)) throw new ErroHttp(400, 'Escolha a forma de pagamento.');
+
+  const corpo = {
+    transaction_amount: compra.valor,
+    description: compra.nomePacote,
+    payment_method_id: metodo,
+    external_reference: compra.id,
+    statement_descriptor: 'BARRA FLORIPA',
+    payer: pagadorDoFormulario(form.payer, compra),
+    metadata: { compra_id: compra.id },
+  };
+  if (form.token) {
+    corpo.token = String(form.token).slice(0, 100);
+    corpo.installments = Math.min(12, Math.max(1, Math.trunc(Number(form.installments) || 1)));
+    if (form.issuer_id) corpo.issuer_id = String(form.issuer_id).slice(0, 20);
+  } else if (metodo === 'pix') {
+    // O QR Code vale 30 minutos; depois o aluno gera outro.
+    corpo.date_of_expiration = new Date(Date.now() + 30 * 60_000).toISOString().replace('Z', '-00:00');
+  } else if (!['bolbradesco', 'pec'].includes(metodo)) {
+    throw new ErroHttp(400, 'Forma de pagamento indisponível.');
+  }
+
+  const pagamento = await mercadoPago(req.env, '/v1/payments', { method: 'POST', body: JSON.stringify(corpo) });
+
+  if (pagamento.status === 'approved') {
+    await creditarCompra(req.env, compra.id, `MP-${pagamento.id}`, pagamento.transaction_amount);
+  } else if (['rejected', 'cancelled'].includes(pagamento.status)) {
+    await marcarRecusada(req.env, compra.id, `${pagamento.status}: ${pagamento.status_detail || ''}`);
+  }
+
+  const dadosPix = pagamento.point_of_interaction?.transaction_data;
+  return {
+    id: pagamento.id,
+    status: pagamento.status, // approved | pending | in_process | rejected
+    statusDetail: pagamento.status_detail || null,
+    pix: metodo === 'pix' && dadosPix ? {
+      qrCode: dadosPix.qr_code || null,
+      qrCodeBase64: dadosPix.qr_code_base64 || null,
+      ticketUrl: dadosPix.ticket_url || null,
+      expiraEm: pagamento.date_of_expiration || null,
+    } : null,
+    boletoUrl: pagamento.transaction_details?.external_resource_url || null,
+  };
+}
+
 /* ---------- Cupom de 100% ---------- */
 
 async function compraGratuita(req) {
@@ -377,6 +465,7 @@ async function capturarPaypal(req) {
 
 export const ROTAS = {
   '/mercadopago/preference': criarPreferenciaMP,
+  '/mercadopago/pagamento': criarPagamentoMP,
   '/mercadopago/webhook': webhookMP,
   '/paypal/ordem': criarOrdemPaypal,
   '/paypal/capturar': capturarPaypal,
