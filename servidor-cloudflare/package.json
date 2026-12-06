@@ -1,0 +1,14 @@
+{
+  "name": "barra-floripa-servidor",
+  "description": "Servidor do Barra Floripa no Cloudflare Workers: pagamentos (Mercado Pago e PayPal) e e-mails automáticos. Veja docs/PAGAMENTOS3.md e docs/NOTIFICACOES2.md.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "logs": "wrangler tail",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

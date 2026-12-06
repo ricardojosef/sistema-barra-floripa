@@ -45,10 +45,12 @@ export const CONFIG = {
     pixCidade: 'FLORIANOPOLIS',
   },
 
-  // Servidor de pagamentos (Cloud Function `api`, em functions/pagamentos.js).
-  // Depois do primeiro `firebase deploy --only functions`, confira a URL que o
-  // terminal mostra; se for diferente desta, cole aqui (sem barra no final).
-  backendUrl: 'https://southamerica-east1-barra-floripa.cloudfunctions.net/api',
+  // Servidor de pagamentos. Opções (sem barra no final):
+  //  - Cloudflare, sem Blaze (docs/PAGAMENTOS3.md, recomendado):
+  //    'https://barra-floripa-servidor.<subdominio>.workers.dev'
+  //  - Vercel, sem Blaze (docs/PAGAMENTOS2.md): 'https://<projeto>.vercel.app/api'
+  //  - Cloud Function `api`, com Blaze (docs/PAGAMENTOS.md): a URL abaixo.
+  backendUrl: 'https://barra-floripa-servidor.barrafloripasurfschool.workers.dev',
 };
 
 /** Dados da escola exibidos na landing e no rodapé. */

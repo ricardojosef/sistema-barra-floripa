@@ -1,0 +1,9 @@
+# Só para testar no seu computador com "npx wrangler dev". Copie para ".dev.vars".
+# Em produção os segredos vão com "npx wrangler secret put NOME".
+# NUNCA faça commit do .dev.vars.
+FIREBASE_SERVICE_ACCOUNT=
+MP_ACCESS_TOKEN=
+MP_WEBHOOK_SECRET=
+BREVO_API_KEY=
+PAYPAL_CLIENT_ID=
+PAYPAL_SECRET=

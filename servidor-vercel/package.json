@@ -1,0 +1,11 @@
+{
+  "name": "barra-floripa-pagamentos",
+  "description": "Servidor de pagamentos do Barra Floripa na Vercel (Mercado Pago e PayPal). Veja docs/PAGAMENTOS2.md.",
+  "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

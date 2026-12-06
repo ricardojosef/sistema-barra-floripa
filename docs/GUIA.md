@@ -6,6 +6,9 @@ Roteiro curto para quem programa. Cada assunto grande tem o próprio documento:
 |---|---|
 | **GUIA.md** (este) | Estado atual, checklist e ordem de execução |
 | [PAGAMENTOS.md](PAGAMENTOS.md) | Mercado Pago em produção (passo a passo) e PayPal opcional |
+| [PAGAMENTOS3.md](PAGAMENTOS3.md) | **Recomendado sem o plano Blaze:** servidor de pagamentos no Cloudflare Workers (grátis, uso comercial permitido) |
+| [NOTIFICACOES2.md](NOTIFICACOES2.md) | E-mails automáticos sem o Blaze (mesmo Worker do Cloudflare + Brevo) |
+| [PAGAMENTOS2.md](PAGAMENTOS2.md) | Alternativa na Vercel (o plano grátis não permite uso comercial) |
 | [NOTIFICACOES.md](NOTIFICACOES.md) | E-mail e WhatsApp: opções gratuitas, comparação e implementação |
 | [ALTERACOES-V2.md](ALTERACOES-V2.md) | O que mudou nesta versão, modelo de dados e **decisões a validar** |
 

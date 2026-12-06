@@ -1,0 +1,31 @@
+# Servidor do Barra Floripa no Cloudflare Workers: pagamentos + e-mails automáticos.
+# Guias: docs/PAGAMENTOS3.md (pagamentos) e docs/NOTIFICACOES2.md (e-mails)
+#
+# Segredos NÃO ficam aqui. Cadastre com:
+#   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT
+#   npx wrangler secret put MP_ACCESS_TOKEN
+#   npx wrangler secret put MP_WEBHOOK_SECRET
+#   npx wrangler secret put BREVO_API_KEY
+
+name = "barra-floripa-servidor"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Logs no painel do Cloudflare (Workers → barra-floripa-servidor → Logs).
+[observability]
+enabled = true
+
+# E-mails automáticos: o Worker confere o banco a cada 2 minutos.
+[triggers]
+crons = ["*/2 * * * *"]
+
+[vars]
+# Endereço público do site, sem barra no final (volta do Mercado Pago).
+SITE_URL = "https://barrafloripasurfschool.com.br"
+# PayPal produção. Sandbox: https://api-m.sandbox.paypal.com
+PAYPAL_API = "https://api-m.paypal.com"
+# Remetente dos e-mails (precisa estar verificado no Brevo).
+EMAIL_REMETENTE = "Barra Floripa Surf School <contato@barrafloripasurfschool.com.br>"
+# Para onde vão as respostas dos alunos.
+EMAIL_RESPOSTA = "contato@barrafloripasurfschool.com.br"
