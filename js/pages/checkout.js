@@ -24,6 +24,7 @@ import {
   METODOS, criarCompra, confirmarPagamento, processarPagamento, payloadPixDaCompra,
   desenharQrCode, validarLuhn, bandeiraCartao, mascaraCartao, mascaraValidade,
   validarValidade, opcoesParcelamento, nomeMetodo, ErroPagamento, montarBotoesPaypal,
+  usaBricks, montarPaymentBrick, pagarComBrick, mensagemRecusaMP,
 } from '../pagamentos.js';
 import { validarCupom, ErroCupom, descreverCupom } from '../cupons.js';
 import { declaracaoValida } from '../saude.js';
@@ -32,7 +33,7 @@ import { lerRascunho, reservasDoRascunho, limparRascunho, concluirReserva, aulas
 import { perfilCompleto } from '../documentos.js';
 import { politicaHTML } from '../politica.js';
 import { dataPorExtenso } from '../seletor-aula.js';
-import { t } from '../i18n.js';
+import { t, idiomaAtual } from '../i18n.js';
 import {
   qs, qsa, el, formatarBRL, escapar, paramUrl, toast, copiar, faixaHorario,
   montarShellPainel, botaoCarregando, esperar, icone, iconeEl,

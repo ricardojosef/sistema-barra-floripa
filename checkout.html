@@ -175,7 +175,12 @@
 
               <!-- MERCADO PAGO -->
               <div class="painel-metodo oculto" data-metodo="mercadopago">
-                <div class="texto-centro">
+                <!-- Checkout Bricks: formulário do Mercado Pago embutido (CONFIG.pagamentos.mercadoPagoCheckout = 'bricks') -->
+                <div id="mp-bricks-area" class="oculto">
+                  <div id="mp-brick"></div>
+                  <div id="mp-brick-status"></div>
+                </div>
+                <div class="texto-centro" id="mp-pro-area">
                   <div class="icone-metodo" data-icone="carrinho"></div>
                   <h3 class="mt-8">Mercado Pago</h3>
                   <p class="texto-cinza texto-peq mt-8 mb-24" data-i18n="checkout.mpTexto">
