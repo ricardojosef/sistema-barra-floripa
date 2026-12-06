@@ -1105,11 +1105,29 @@ async function analisar(j, aprovar) {
    Notificações da escola (quem recebe cada aviso por e-mail)
    -------------------------------------------------------------------------- */
 
+/** O banco recusou por regra (regras do Firestore ainda não publicadas). */
+const semPermissao = (err) => /permission|insufficient/i.test(`${err?.code} ${err?.message}`);
+const AVISO_REGRAS = 'O banco ainda não permite esta área. Publique as regras novas com '
+  + '"firebase deploy --only firestore:rules" (docs/NOTIFICACOES2.md) e recarregue a página.';
+
 async function montarNotificacoes() {
-  const [salva, usuarios] = await Promise.all([
-    obter('configPrivada', 'notificacoes'),
-    listar('usuarios', { papel: 'admin' }),
-  ]);
+  const aviso = qs('#notif-erro');
+  aviso.classList.add('oculto');
+  let salva = null;
+  try {
+    salva = await obter('configPrivada', 'notificacoes');
+  } catch (err) {
+    // Mesmo sem conseguir ler, a tabela aparece com o padrão de cada aviso.
+    console.error('[admin] não foi possível ler as notificações:', err);
+    aviso.textContent = semPermissao(err) ? AVISO_REGRAS : 'Não foi possível carregar as escolhas salvas. Recarregue a página.';
+    aviso.classList.remove('oculto');
+  }
+  let usuarios = [];
+  try {
+    usuarios = await listar('usuarios', { papel: 'admin' });
+  } catch (err) {
+    console.error('[admin] não foi possível listar os administradores:', err);
+  }
   const config = configNotificacoes(salva || {});
   const colunas = Object.keys(DESTINOS);
 
@@ -1171,7 +1189,11 @@ async function salvarNotificacoes(btn) {
   } catch (err) {
     restaurar();
     console.error('[admin] erro ao salvar notificações:', err);
-    toast('Não foi possível salvar as notificações.', 'erro');
+    if (semPermissao(err)) {
+      qs('#notif-erro').textContent = AVISO_REGRAS;
+      qs('#notif-erro').classList.remove('oculto');
+    }
+    toast(semPermissao(err) ? AVISO_REGRAS : 'Não foi possível salvar as notificações.', 'erro', 9000);
   }
 }
 
@@ -1242,6 +1264,9 @@ async function iniciar() {
     input.value = '';
   });
 
+  // Fora do Promise.all: se falhar, o resto do painel carrega normalmente.
+  montarNotificacoes().catch((err) => console.error('[admin] notificações:', err));
+
   try {
     await Promise.all([
       montarEstatisticas(),
@@ -1253,7 +1278,6 @@ async function iniciar() {
       montarHorarios(),
       montarCupons(),
       montarJustificativas(),
-      montarNotificacoes(),
     ]);
     // Link direto para uma aba (ex.: e-mail "nova justificativa" -> admin.html#justificativas).
     const aba = location.hash.replace('#', '');
