@@ -36,8 +36,14 @@ export const CONFIG = {
   pagamentos: {
     // Public Key de PRODUÇÃO do Mercado Pago — é pública por natureza e pode
     // ficar no site. O Access Token (secreto) fica só no servidor:
-    // `firebase functions:secrets:set MP_ACCESS_TOKEN` (docs/PAGAMENTOS.md).
+    // `npx wrangler secret put MP_ACCESS_TOKEN` (docs/PAGAMENTOS3.md).
     mercadoPagoPublicKey: 'APP_USR-c13c2208-5c11-4eb1-b19a-3ba3f8a203d1',
+    // Como o aluno paga no Mercado Pago:
+    //  'pro'    = vai para a tela do Mercado Pago e volta (Checkout Pro);
+    //  'bricks' = paga aqui mesmo, no formulário do MP embutido no checkout
+    //             (exige o servidor com a rota /mercadopago/pagamento —
+    //             docs/PAGAMENTOS3.md, "Pagamento dentro do site").
+    mercadoPagoCheckout: 'pro',
     // Vazio = botão PayPal escondido em produção.
     paypalClientId: 'Aao0ThchpN3GqbSn1FZtMTvotvCYm5aTbcEa4dqJ7CHVb4Bk3BqxTTr9DX7beO7sfuRaJjjC9rtPDJ0e',
     pixChave: 'contato@barrafloripa.com.br',
