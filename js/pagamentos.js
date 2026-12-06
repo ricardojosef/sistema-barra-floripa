@@ -40,7 +40,12 @@ const METODOS_DEMO = [
  * PayPal só aparece quando o Client ID estiver configurado.
  */
 const METODOS_REAIS = [
-  { id: 'mercadopago', nome: 'PIX, cartão ou boleto', icone: 'carrinho', descricao: 'Pelo Mercado Pago' },
+  {
+    id: 'mercadopago',
+    nome: 'PIX, cartão ou boleto',
+    icone: 'carrinho',
+    descricao: CONFIG.pagamentos.mercadoPagoCheckout === 'bricks' ? 'Aqui mesmo, via Mercado Pago' : 'Pelo Mercado Pago',
+  },
   ...(CONFIG.pagamentos.paypalClientId
     ? [{ id: 'paypal', nome: 'PayPal', icone: 'globo', descricao: 'Conta PayPal (internacional)' }]
     : []),
@@ -484,4 +489,90 @@ export async function montarBotoesPaypal(container, { obterCompra, aoAprovar, ao
     },
     onError: (err) => aoErro?.(err),
   }).render(container);
+}
+
+/* --------------------------------------------------------------------------
+   Mercado Pago — Checkout Bricks (pagamento dentro do site)
+   Ligado por CONFIG.pagamentos.mercadoPagoCheckout = 'bricks'.
+   Os dados do cartão são digitados no formulário do próprio Mercado Pago
+   (iframes dele) e viram um `token`: nunca passam pelo nosso site nem pelo
+   servidor. Veja docs/PAGAMENTOS3.md, "Pagamento dentro do site".
+   -------------------------------------------------------------------------- */
+
+export const usaBricks = () => CONFIG.MODO_PAGAMENTO === 'real'
+  && CONFIG.pagamentos.mercadoPagoCheckout === 'bricks'
+  && Boolean(CONFIG.pagamentos.mercadoPagoPublicKey);
+
+let promessaMP = null;
+
+function carregarSdkMercadoPago() {
+  if (window.MercadoPago) return Promise.resolve(window.MercadoPago);
+  if (promessaMP) return promessaMP;
+  promessaMP = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://sdk.mercadopago.com/js/v2';
+    s.onload = () => resolve(window.MercadoPago);
+    s.onerror = () => { promessaMP = null; reject(new ErroPagamento('MP_SDK', 'Não foi possível carregar o Mercado Pago. Verifique a internet.')); };
+    document.head.append(s);
+  });
+  return promessaMP;
+}
+
+const LOCALE_MP = { pt: 'pt-BR', en: 'en-US', es: 'es-AR' };
+
+/**
+ * Desenha o Payment Brick (PIX, cartão de crédito/débito e boleto) dentro de
+ * `containerId`. `aoEnviar(formData)` é chamado quando o aluno clica em pagar.
+ * Devolve o controlador do Brick (tem .unmount()).
+ */
+export async function montarPaymentBrick(containerId, { valor, email, idioma = 'pt', aoEnviar, aoPronto, aoErro }) {
+  const MercadoPago = await carregarSdkMercadoPago();
+  const mp = new MercadoPago(CONFIG.pagamentos.mercadoPagoPublicKey, { locale: LOCALE_MP[idioma] || 'pt-BR' });
+  return mp.bricks().create('payment', containerId, {
+    initialization: {
+      amount: Number(valor),
+      payer: email ? { email } : undefined,
+    },
+    customization: {
+      paymentMethods: {
+        bankTransfer: 'all', // PIX
+        creditCard: 'all',
+        debitCard: 'all',
+        ticket: 'all', // boleto
+        maxInstallments: 12,
+      },
+      visual: {
+        style: { theme: 'default', customVariables: { baseColor: '#fd711d' } },
+      },
+    },
+    callbacks: {
+      onReady: () => aoPronto?.(),
+      onSubmit: ({ formData }) => aoEnviar(formData),
+      onError: (erro) => aoErro?.(erro),
+    },
+  });
+}
+
+/** Envia o formulário do Brick ao servidor, que cria o pagamento. */
+export function pagarComBrick(compraId, formData) {
+  return chamarServidor('/mercadopago/pagamento', { compraId, formData });
+}
+
+/** Texto amigável para os motivos de recusa mais comuns do Mercado Pago. */
+export function mensagemRecusaMP(statusDetail) {
+  const mensagens = {
+    cc_rejected_insufficient_amount: 'O cartão não tem limite suficiente. Tente outro cartão ou o PIX.',
+    cc_rejected_bad_filled_security_code: 'O código de segurança (CVV) está incorreto.',
+    cc_rejected_bad_filled_date: 'A validade do cartão está incorreta.',
+    cc_rejected_bad_filled_card_number: 'O número do cartão está incorreto.',
+    cc_rejected_bad_filled_other: 'Confira os dados do cartão.',
+    cc_rejected_call_for_authorize: 'O banco pediu autorização: ligue para o seu banco e tente de novo, ou pague com PIX.',
+    cc_rejected_card_disabled: 'O cartão está bloqueado. Ative-o com o banco ou use outro.',
+    cc_rejected_duplicated_payment: 'Você já fez um pagamento igual agora há pouco. Confira seu extrato antes de tentar de novo.',
+    cc_rejected_high_risk: 'O pagamento foi recusado por segurança. Tente outro cartão ou o PIX.',
+    cc_rejected_max_attempts: 'Limite de tentativas atingido. Use outro cartão ou o PIX.',
+    cc_rejected_blacklist: 'Não foi possível usar este cartão. Tente outro ou o PIX.',
+    cc_rejected_card_error: 'O cartão não pôde ser processado. Tente outro ou o PIX.',
+  };
+  return mensagens[statusDetail] || 'O pagamento foi recusado. Tente outro cartão ou pague com PIX.';
 }
