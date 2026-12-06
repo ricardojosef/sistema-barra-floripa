@@ -374,7 +374,9 @@ async function criarPagamentoMP(req) {
     if (form.issuer_id) corpo.issuer_id = String(form.issuer_id).slice(0, 20);
   } else if (metodo === 'pix') {
     // O QR Code vale 30 minutos; depois o aluno gera outro.
-    corpo.date_of_expiration = new Date(Date.now() + 30 * 60_000).toISOString().replace('Z', '-00:00');
+    // Formato pedido pelo MP: 2026-12-06T15:30:00.000-03:00 (horário de Brasília).
+    const limite = new Date(Date.now() + 30 * 60_000 - 3 * 3_600_000);
+    corpo.date_of_expiration = `${limite.toISOString().slice(0, 23)}-03:00`;
   } else if (!['bolbradesco', 'pec'].includes(metodo)) {
     throw new ErroHttp(400, 'Forma de pagamento indisponível.');
   }
