@@ -597,6 +597,31 @@ const LOGO_GOOGLE = `<svg viewBox="0 0 48 48" aria-hidden="true">
   <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
 </svg>`;
 
+/** Depois de entrar (e-mail ou Google): segue para a saúde ou completa o cadastro. */
+function depoisDeEntrar(u) {
+  usuario = u;
+  montarTopoPublico(usuario);
+  irPara(ehAluno() && perfilCompleto(usuario) ? 'saude' : 'dados');
+}
+
+/**
+ * Botão "Continuar com Google". Serve para entrar e para criar a conta: no
+ * primeiro acesso o perfil de aluno é criado e o passo "Seus dados" pede
+ * só o que falta (documento, nacionalidade...). Só existe no modo Firebase.
+ */
+function botaoGoogle(texto) {
+  return el('button', {
+    type: 'button', class: 'btn-google', html: `${LOGO_GOOGLE}<span>${escapar(texto)}</span>`,
+    onclick: async () => {
+      try {
+        depoisDeEntrar(await entrarComGoogle());
+      } catch (err) {
+        toast(err instanceof ErroAuth ? err.message : t('dados.erroEntrar'), 'erro', 6000);
+      }
+    },
+  });
+}
+
 async function etapaDados(alvo) {
   alvo.innerHTML = '';
   alvo.append(el('h2', { class: 'mb-8', text: t('dados.titulo') }));
@@ -667,6 +692,14 @@ async function etapaDados(alvo) {
   if (abaDados === 'entrar') {
     montarLogin(alvo);
     return;
+  }
+
+  // Atalho: criar a conta com o Google, sem digitar nome, e-mail e senha.
+  if (CONFIG.MODO_DADOS === 'firebase') {
+    alvo.append(
+      botaoGoogle(t('dados.googleNovo')),
+      el('div', { class: 'separador-ou', text: t('dados.ouPreencha') }),
+    );
   }
 
   const form = el('form', { novalidate: true, id: 'form-cadastro' });
@@ -756,12 +789,6 @@ function montarLogin(alvo) {
     <button type="submit" class="btn btn-primario btn-bloco">${escapar(t('nav.entrar'))}</button>`;
   alvo.append(form);
 
-  const depoisDeEntrar = (u) => {
-    usuario = u;
-    montarTopoPublico(usuario);
-    irPara(ehAluno() && perfilCompleto(usuario) ? 'saude' : 'dados');
-  };
-
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const btn = qs('button[type=submit]', form);
@@ -777,16 +804,7 @@ function montarLogin(alvo) {
   if (CONFIG.MODO_DADOS === 'firebase') {
     alvo.append(
       el('div', { class: 'separador-ou', text: t('dados.ou') }),
-      el('button', {
-        type: 'button', class: 'btn-google', html: `${LOGO_GOOGLE}<span>${escapar(t('dados.google'))}</span>`,
-        onclick: async () => {
-          try {
-            depoisDeEntrar(await entrarComGoogle());
-          } catch (err) {
-            toast(err instanceof ErroAuth ? err.message : t('dados.erroEntrar'), 'erro', 6000);
-          }
-        },
-      }),
+      botaoGoogle(t('dados.google')),
     );
   }
   alvo.append(acoes({ voltar: () => irPara('plano') }));
