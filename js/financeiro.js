@@ -27,7 +27,7 @@ export function tabelaDoProfessor(professor, config) {
 }
 
 /** Aulas já realizadas (horário de término passado) e não canceladas. */
-function aulaAconteceu(aula, agora) {
+export function aulaAconteceu(aula, agora = new Date()) {
   if (aula.status === 'cancelado') return false;
   const fim = dataHoraDe(aula.data, aula.horario);
   fim.setMinutes(fim.getMinutes() + (aula.duracaoMin || 90));
@@ -45,9 +45,15 @@ export async function turmasRemuneradas(professorId, { de = null, ate = null } =
     listar('agendamentos', { professorId }),
   ]);
   const professor = professores.find((p) => p.id === professorId);
-  const tabela = tabelaDoProfessor(professor, config);
-  const agora = new Date();
+  return turmasComValor(aulas, tabelaDoProfessor(professor, config), { de, ate });
+}
 
+/**
+ * Agrupa as aulas de UM professor em turmas já dadas, com o valor devido
+ * a ele por turma. Função pura: usada no saldo do professor e na análise
+ * do administrador (custo com professores).
+ */
+export function turmasComValor(aulas, tabela, { de = null, ate = null, agora = new Date() } = {}) {
   const grupos = new Map();
   for (const aula of aulas) {
     if (!aulaAconteceu(aula, agora)) continue;

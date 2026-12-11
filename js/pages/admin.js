@@ -46,12 +46,23 @@ async function montarEstatisticas() {
     listar('creditos'),
   ]);
 
+  // Contas de teste e compras desconsideradas (página Análise) ficam fora.
+  const teste = new Set(usuarios.filter((u) => u.contaTeste === true).map((u) => u.id));
   const hoje = hojeISO();
-  const futuras = agendamentos.filter((a) => a.status === 'confirmado' && a.data >= hoje);
-  const receita = compras.reduce((t, c) => t + (Number(c.valor) || 0), 0);
-  const creditosAbertos = lancamentos.reduce((t, l) => t + (Number(l.delta) || 0), 0);
+  const futuras = agendamentos.filter((a) => a.status === 'confirmado' && a.data >= hoje && !teste.has(a.alunoId));
+  const receita = compras
+    .filter((c) => !c.anulada && !teste.has(c.alunoId))
+    .reduce((t, c) => t + (Number(c.valor) || 0), 0);
+  // Só créditos que ainda valem: somar todos os lançamentos contaria os vencidos.
+  const porAluno = new Map();
+  for (const l of lancamentos) {
+    if (teste.has(l.alunoId)) continue;
+    if (!porAluno.has(l.alunoId)) porAluno.set(l.alunoId, []);
+    porAluno.get(l.alunoId).push(l);
+  }
+  const creditosAbertos = [...porAluno.values()].reduce((t, ls) => t + somaLotes(lotesVigentes(ls)), 0);
 
-  qs('#stat-alunos').textContent = String(usuarios.filter((u) => u.papel === 'aluno').length);
+  qs('#stat-alunos').textContent = String(usuarios.filter((u) => u.papel === 'aluno' && !teste.has(u.id)).length);
   qs('#stat-aulas').textContent = String(futuras.length);
   qs('#stat-receita').textContent = formatarBRL(receita);
   qs('#stat-creditos').textContent = String(creditosAbertos);

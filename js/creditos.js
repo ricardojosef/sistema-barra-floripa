@@ -68,6 +68,8 @@ function montarLotes(lancamentos) {
     if (delta > 0) {
       lotes.push({
         id: l.id || null,
+        // compra | cancelamento | justificativa | ajuste
+        origem: l.motivo || null,
         compraId: l.compraId || null,
         nomePacote: l.nomePacote || null,
         pacoteId: l.pacoteId || null,
@@ -99,6 +101,9 @@ function montarLotes(lancamentos) {
 
   return lotes.sort(ordemDeUso);
 }
+
+/** Todos os lotes do aluno, inclusive vencidos e esgotados (análise do admin). */
+export const todosOsLotes = (lancamentos) => montarLotes(lancamentos);
 
 /** Lotes ainda utilizáveis: têm saldo e não venceram. Com `tipo`, só os daquele tipo de aula. */
 export function lotesVigentes(lancamentos, agora = new Date(), tipo = null) {

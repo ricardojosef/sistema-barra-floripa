@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Análise — Barra Floripa Surf School</title>
+  <link rel="icon" href="logomenor-barrafloripa.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/pages.css">
+  <link rel="stylesheet" href="css/tema.css">
+</head>
+<body class="painel" data-page="analise">
+
+  <header id="painel-topo"></header>
+
+  <div class="painel-shell">
+    <nav id="barra-lateral" aria-label="Menu"></nav>
+
+    <main class="painel-conteudo">
+      <div class="painel-cabecalho">
+        <h1>Análise</h1>
+        <p>Vendas, dinheiro, alunos, créditos e aulas da escola. Compras de teste
+          e contas de teste ficam fora dos números — marque-as no log de movimentações.</p>
+      </div>
+
+      <!-- Filtro de período: vale para a página inteira -->
+      <div class="card analise-filtros mb-24">
+        <div class="analise-periodos" role="group" aria-label="Período" id="periodos">
+          <button type="button" class="chip-periodo" data-periodo="7">7 dias</button>
+          <button type="button" class="chip-periodo ativo" data-periodo="30">30 dias</button>
+          <button type="button" class="chip-periodo" data-periodo="90">90 dias</button>
+          <button type="button" class="chip-periodo" data-periodo="mes">Este mês</button>
+          <button type="button" class="chip-periodo" data-periodo="mesPassado">Mês passado</button>
+          <button type="button" class="chip-periodo" data-periodo="ano">Este ano</button>
+          <button type="button" class="chip-periodo" data-periodo="tudo">Tudo</button>
+        </div>
+        <div class="analise-datas">
+          <label class="campo-inline">De <input type="date" id="periodo-de"></label>
+          <label class="campo-inline">Até <input type="date" id="periodo-ate"></label>
+        </div>
+        <p class="texto-min texto-cinza analise-aviso-fora oculto" id="aviso-fora"></p>
+      </div>
+
+      <div id="analise-carregando" class="vazio"><span class="spinner escuro"></span></div>
+
+      <div id="analise-conteudo" class="oculto">
+
+        <!-- DINHEIRO -->
+        <section class="analise-secao" aria-labelledby="t-dinheiro">
+          <h2 id="t-dinheiro" class="analise-titulo">Dinheiro</h2>
+          <div class="grade grade-4 analise-tiles" id="tiles-dinheiro"></div>
+          <div class="painel-colunas mt-16">
+            <div class="card">
+              <div class="card-titulo"><h3>Receita por mês</h3><span class="texto-min texto-cinza">últimos 12 meses</span></div>
+              <div id="grafico-meses"></div>
+            </div>
+            <div class="card">
+              <div class="card-titulo"><h3>Professores</h3></div>
+              <p class="texto-min texto-cinza mb-8">Remuneração pelas aulas dadas no período e saldo a pagar hoje (o mesmo que cada professor vê em "Meu saldo").</p>
+              <div id="tabela-professores"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VENDAS -->
+        <section class="analise-secao" aria-labelledby="t-vendas">
+          <h2 id="t-vendas" class="analise-titulo">Vendas</h2>
+          <div class="grade grade-4 analise-tiles" id="tiles-vendas"></div>
+          <div class="grade grade-2 mt-16">
+            <div class="card"><div class="card-titulo"><h3>Por plano</h3></div><div id="vendas-plano"></div></div>
+            <div class="card"><div class="card-titulo"><h3>Por forma de pagamento</h3></div><div id="vendas-metodo"></div></div>
+            <div class="card"><div class="card-titulo"><h3>Por tipo de aula</h3></div><div id="vendas-tipo"></div></div>
+            <div class="card"><div class="card-titulo"><h3>Cupons</h3></div><div id="vendas-cupom"></div></div>
+          </div>
+        </section>
+
+        <!-- CRÉDITOS -->
+        <section class="analise-secao" aria-labelledby="t-creditos">
+          <h2 id="t-creditos" class="analise-titulo">Créditos <span class="texto-min texto-cinza">aulas pagas e ainda não dadas</span></h2>
+          <div class="grade grade-4 analise-tiles" id="tiles-creditos"></div>
+        </section>
+
+        <!-- ALUNOS -->
+        <section class="analise-secao" aria-labelledby="t-alunos">
+          <h2 id="t-alunos" class="analise-titulo">Alunos</h2>
+          <div class="grade grade-4 analise-tiles" id="tiles-alunos"></div>
+          <div class="painel-colunas mt-16">
+            <div class="card">
+              <div class="card-titulo"><h3>Com crédito e sem aula marcada</h3></div>
+              <p class="texto-min texto-cinza mb-8">Têm crédito, nenhuma aula futura e não vêm há mais de 30 dias. Vale um contato antes de o crédito vencer.</p>
+              <div id="alunos-parados"></div>
+            </div>
+            <div class="card">
+              <div class="card-titulo"><h3>Alunos que mais compraram</h3><span class="texto-min texto-cinza">todo o histórico</span></div>
+              <div id="alunos-melhores"></div>
+            </div>
+          </div>
+          <div class="grade grade-2 mt-16">
+            <div class="card"><div class="card-titulo"><h3>Nacionalidade</h3></div><div id="alunos-nacionalidade"></div></div>
+            <div class="card"><div class="card-titulo"><h3>Idioma</h3></div><div id="alunos-idioma"></div></div>
+          </div>
+        </section>
+
+        <!-- AULAS -->
+        <section class="analise-secao" aria-labelledby="t-aulas">
+          <h2 id="t-aulas" class="analise-titulo">Aulas</h2>
+          <div class="grade grade-4 analise-tiles" id="tiles-aulas"></div>
+          <div class="grade grade-2 mt-16">
+            <div class="card"><div class="card-titulo"><h3>Por horário</h3></div><div id="aulas-horario"></div></div>
+            <div class="card"><div class="card-titulo"><h3>Por dia da semana</h3></div><div id="aulas-dia"></div></div>
+            <div class="card"><div class="card-titulo"><h3>Por local</h3></div><div id="aulas-local"></div></div>
+            <div class="card"><div class="card-titulo"><h3>Por professor</h3><span class="texto-min texto-cinza">alunos em aulas dadas</span></div><div id="aulas-professor"></div></div>
+          </div>
+        </section>
+
+        <!-- MOVIMENTAÇÕES -->
+        <section class="analise-secao" aria-labelledby="t-log" id="log">
+          <h2 id="t-log" class="analise-titulo">Movimentações</h2>
+          <div class="card">
+            <p class="texto-peq texto-cinza mb-16">
+              Tudo que entrou e saiu no período. Numa <strong>venda</strong> feita como
+              teste, use <strong>Desconsiderar</strong>: ela sai dos números (continua aqui,
+              marcada) e você pode retirar os créditos que ela gerou. Nada é apagado.
+            </p>
+            <div class="log-filtros">
+              <div class="campo">
+                <label for="log-tipo">Mostrar</label>
+                <select id="log-tipo">
+                  <option value="dinheiro">Entradas e saídas de dinheiro</option>
+                  <option value="venda">Só vendas</option>
+                  <option value="repasse">Só pagamentos a professores</option>
+                  <option value="tentativa">Compras não concluídas</option>
+                  <option value="credito">Créditos dos alunos</option>
+                  <option value="fora">Só o que foi desconsiderado</option>
+                  <option value="tudo">Tudo</option>
+                </select>
+              </div>
+              <div class="campo cresce">
+                <label for="log-busca">Buscar</label>
+                <input type="search" id="log-busca" placeholder="Nome, plano, cupom, referência…">
+              </div>
+              <button type="button" class="btn btn-claro" id="btn-csv"><span data-icone="download"></span> Exportar planilha</button>
+            </div>
+            <div id="log-resumo" class="texto-peq texto-cinza mb-8"></div>
+            <div id="log-tabela"></div>
+            <button type="button" class="btn btn-claro btn-bloco mt-16 oculto" id="btn-log-mais">Mostrar mais</button>
+          </div>
+
+          <div class="card mt-24">
+            <div class="card-titulo"><h3>Contas de teste</h3></div>
+            <p class="texto-peq texto-cinza mb-16">
+              Tudo de uma conta de teste (compras, aulas e créditos) fica fora da análise.
+              Use para as contas que você criou só para testar o site.
+            </p>
+            <div class="log-filtros">
+              <div class="campo cresce">
+                <label for="teste-aluno">Marcar uma conta como teste</label>
+                <select id="teste-aluno"><option value="">Escolha a conta…</option></select>
+              </div>
+              <button type="button" class="btn btn-secundario" id="btn-marcar-teste">Marcar como teste</button>
+            </div>
+            <div id="lista-contas-teste" class="mt-16"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <nav id="nav-inferior" aria-label="Menu rápido"></nav>
+
+  <script type="module" src="js/pages/analise.js"></script>
+</body>
+</html>

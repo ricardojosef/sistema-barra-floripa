@@ -687,6 +687,7 @@ export function montarShellPainel({ usuario, paginaAtual, aoSair, chipCreditos =
       { id: 'saldo', href: 'professor.html#saldo', icone: 'moeda', texto: 'Saldo dos professores', curto: 'Saldo' },
       { id: 'declaracoes', href: 'professor.html#declaracoes', icone: 'saude', texto: 'Declarações de saúde', curto: 'Saúde' },
       { id: 'admin', href: 'admin.html', icone: 'ajustes', texto: 'Administração', curto: 'Admin' },
+      { id: 'analise', href: 'analise.html', icone: 'recibo', texto: 'Análise e vendas', curto: 'Análise' },
       { id: 'disponibilidade', href: 'professor.html#disponibilidade', icone: 'agenda', texto: 'Disponibilidade', curto: 'Horários' },
       { id: 'mensagens', href: 'professor.html#mensagens', icone: 'mensagens', texto: 'Mensagens' },
       { separador: true },
