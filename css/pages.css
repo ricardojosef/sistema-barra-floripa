@@ -553,10 +553,24 @@ body[data-page='login'] { background: var(--creme); }
 .btn-mes:hover:not(:disabled) { border-color: var(--laranja); color: var(--laranja); }
 .btn-mes:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* `minmax(0, 1fr)` em vez de `1fr`: com `1fr` a coluna não encolhe abaixo do
+   conteúdo e, junto com o `aspect-ratio` das células, o calendário travava
+   em ~68 px por dia e vazava por cima da coluna ao lado (e para fora da tela
+   no celular). */
 .calendario-grade {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 5px;
+  width: 100%;
+}
+
+/* No tablet a coluna fica larga: sem limite cada dia vira um quadrado de
+   100 px e o calendário empurra os horários para longe. */
+.calendario-topo,
+.calendario-grade,
+.legenda-cal {
+  max-width: 520px;
+  margin-inline: auto;
 }
 
 .calendario-grade .cab-dia {
@@ -571,6 +585,7 @@ body[data-page='login'] { background: var(--creme); }
 
 .dia-cel {
   aspect-ratio: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -586,7 +601,10 @@ body[data-page='login'] { background: var(--creme); }
   transition: all var(--transicao);
 }
 
-.dia-cel.vazio { border: none; background: none; pointer-events: none; }
+/* As casas antes do dia 1 usam a classe `vazio`, que no resto do site é a
+   caixa de "lista vazia" com `padding: 34px 20px`. Esse padding alargava as
+   colunas do calendário (vazando da tela) e abria um buraco na 1ª semana. */
+.dia-cel.vazio { border: none; background: none; pointer-events: none; padding: 0; }
 
 .dia-cel:disabled,
 .dia-cel.indisponivel {
@@ -1511,9 +1529,13 @@ body.pagina-fluxo { background: var(--fundo-painel, #f7f3ee); }
 
 .fluxo-grade {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
+
+/* Sem isto, um item mais largo (abas, botões) empurra a etapa para fora da tela. */
+.fluxo-grade > * { min-width: 0; }
 
 @media (min-width: 1000px) {
   .fluxo-grade { grid-template-columns: minmax(0, 1fr) 340px; }
@@ -1532,6 +1554,10 @@ body.pagina-fluxo { background: var(--fundo-painel, #f7f3ee); }
   padding-top: 18px;
   border-top: 1px solid var(--cinza-200);
 }
+
+/* Em tela estreita, botões de texto longo quebram a linha em vez de vazar. */
+.fluxo-acoes > * { min-width: 0; max-width: 100%; }
+.fluxo-acoes .btn { white-space: normal; text-align: center; max-width: 100%; }
 
 /* ---------- Etapas (stepper) ---------- */
 
