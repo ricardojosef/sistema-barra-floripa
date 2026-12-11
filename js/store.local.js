@@ -285,6 +285,7 @@ async function semear() {
       alunoId: aluno.id,
       delta: -1,
       motivo: 'agendamento',
+      tipoPacote: tipo === 'individual' ? 'individual' : 'grupo',
       compraId: null,
       agendamentoId,
       criadoEm: agora(),

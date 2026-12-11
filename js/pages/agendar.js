@@ -23,8 +23,11 @@ import { executarTour, passosAgendamento, marcarTutorialConcluido } from '../tut
 
 let usuario = null;
 let contexto = null;
+/** Créditos vigentes do aluno (todos os tipos). */
+let lotes = [];
+/** Saldo do tipo de aula escolhido (grupo ou particular). */
 let saldo = 0;
-/** true quando todos os créditos do aluno são restritos a sábado/domingo. */
+/** true quando todos os créditos do tipo escolhido são restritos a sábado/domingo. */
 let soFimDeSemana = false;
 let tipoAula = 'grupo';
 let seletor = null;
@@ -82,7 +85,8 @@ async function confirmarAgendamento() {
   } catch (err) {
     restaurar();
 
-    if (err instanceof ErroAgenda && err.codigo === 'SEM_CREDITOS') {
+    if (err instanceof ErroAgenda && ['SEM_CREDITOS', 'CREDITO_DE_OUTRO_TIPO'].includes(err.codigo)) {
+      await atualizarSaldo();
       mostrarSemCreditos();
       return;
     }
@@ -113,16 +117,27 @@ async function confirmarAgendamento() {
   }
 }
 
+const NOME_TIPO = { grupo: 'aula em grupo', individual: 'aula particular' };
+const outroTipo = (tipo) => (tipo === 'individual' ? 'grupo' : 'individual');
+const saldoDoTipo = (tipo) => lotes.filter((l) => l.tipo === tipo).reduce((t, l) => t + l.restante, 0);
+
 function mostrarSemCreditos() {
+  const outro = outroTipo(tipoAula);
+  const temOutro = saldoDoTipo(outro) > 0;
   abrirModal({
-    titulo: 'Você está sem créditos',
-    corpo: `
-      <p>Para agendar uma aula é preciso ter pelo menos 1 crédito disponível.</p>
-      <p class="mt-16 texto-cinza texto-peq">
-        Escolha um pacote — você já pode escolher a aula junto com a compra.
-      </p>`,
+    titulo: temOutro ? `Seus créditos não valem para ${NOME_TIPO[tipoAula]}` : 'Você está sem créditos',
+    corpo: temOutro
+      ? `<p>Você tem ${saldoDoTipo(outro)} ${saldoDoTipo(outro) === 1 ? 'crédito' : 'créditos'} de
+          <strong>${NOME_TIPO[outro]}</strong>, que não ${saldoDoTipo(outro) === 1 ? 'vale' : 'valem'} para ${NOME_TIPO[tipoAula]}.</p>
+        <p class="mt-16 texto-cinza texto-peq">Agende uma ${NOME_TIPO[outro]} ou compre um plano de ${NOME_TIPO[tipoAula]}.</p>`
+      : `<p>Para agendar uma ${NOME_TIPO[tipoAula]} é preciso ter pelo menos 1 crédito desse tipo.</p>
+        <p class="mt-16 texto-cinza texto-peq">
+          Escolha um pacote — você já pode escolher a aula junto com a compra.
+        </p>`,
     botoes: [
-      { texto: 'Agora não', classe: 'btn-claro' },
+      temOutro
+        ? { texto: `Agendar ${NOME_TIPO[outro]}`, classe: 'btn-claro', onClick: () => trocarTipo(outro) }
+        : { texto: 'Agora não', classe: 'btn-claro' },
       { texto: 'Comprar e agendar', classe: 'btn-primario', onClick: () => { location.href = 'reservar.html'; } },
     ],
   });
@@ -134,19 +149,44 @@ function mostrarSemCreditos() {
 
 async function atualizarSaldo() {
   const lancamentos = await listar('creditos', { alunoId: usuario.id });
-  const lotes = lotesVigentes(lancamentos);
-  saldo = lotes.reduce((total, l) => total + l.restante, 0);
+  lotes = lotesVigentes(lancamentos);
+  mostrarSaldo();
+}
 
-  // Se TODOS os créditos forem de plano mensal, o aluno só pode agendar
-  // no fim de semana — o calendário precisa refletir isso.
-  soFimDeSemana = lotes.length > 0 && lotes.every((l) => l.apenasFimDeSemana);
+/** Atualiza saldo, avisos e restrição de dia para o tipo de aula escolhido. */
+function mostrarSaldo() {
+  const doTipo = lotes.filter((l) => l.tipo === tipoAula);
+  saldo = doTipo.reduce((total, l) => total + l.restante, 0);
+  const total = lotes.reduce((t, l) => t + l.restante, 0);
 
-  qs('#badge-creditos').textContent = saldo === 1 ? '1 crédito' : `${saldo} créditos`;
+  // Se TODOS os créditos deste tipo forem de plano mensal, o aluno só pode
+  // agendar no fim de semana — o calendário precisa refletir isso.
+  soFimDeSemana = doTipo.length > 0 && doTipo.every((l) => l.apenasFimDeSemana);
+
+  const grupo = saldoDoTipo('grupo');
+  const particular = saldoDoTipo('individual');
+  qs('#badge-creditos').textContent = grupo && particular
+    ? `${grupo} grupo · ${particular} particular`
+    : `${total === 1 ? '1 crédito' : `${total} créditos`}${particular ? ' particular' : ''}`;
   const chip = qs('#chip-creditos-valor');
-  if (chip) chip.textContent = String(saldo);
+  if (chip) chip.textContent = String(total);
 
   const alerta = qs('#alerta-area');
   alerta.innerHTML = '';
+
+  if (saldo < 1 && total > 0) {
+    const outro = outroTipo(tipoAula);
+    alerta.innerHTML = `
+      <div class="alerta alerta-aviso">
+        ${icone('creditos')}
+        <span class="cresce">
+          Seus créditos são de <strong>${NOME_TIPO[outro]}</strong> e não valem para
+          ${NOME_TIPO[tipoAula]}. Troque o tipo de aula acima ou compre um plano de ${NOME_TIPO[tipoAula]}.
+        </span>
+        <a href="reservar.html" class="negrito">Ver planos →</a>
+      </div>`;
+    return;
+  }
 
   if (saldo < 1) {
     alerta.innerHTML = `
@@ -174,7 +214,7 @@ async function atualizarSaldo() {
       </div>`;
   }
 
-  const proximo = lotes
+  const proximo = doTipo
     .filter((l) => l.expiraEm)
     .sort((a, b) => String(a.expiraEm).localeCompare(String(b.expiraEm)))[0];
 
@@ -192,6 +232,23 @@ async function atualizarSaldo() {
         </div>`);
     }
   }
+}
+
+/**
+ * Troca o tipo de aula. Pode vir do campo "Tipo de aula", do seletor ao lado
+ * dos horários ou do aviso de crédito de outro tipo — tudo fica em sincronia.
+ */
+async function trocarTipo(novo) {
+  if (novo === tipoAula) return;
+  tipoAula = novo;
+  qs('#tipo-aula').value = novo;
+  document.querySelectorAll('.segmento-opcao').forEach((b) => {
+    b.classList.toggle('ativo', b.dataset.tipo === novo);
+    b.setAttribute('aria-pressed', String(b.dataset.tipo === novo));
+  });
+  mostrarSaldo();
+  aoSelecionar(null);
+  await seletor.recarregar();
 }
 
 /* --------------------------------------------------------------------------
@@ -215,6 +272,13 @@ async function iniciar() {
 
   contexto = await carregarContexto();
   await atualizarSaldo();
+  // Quem só tem crédito de aula particular já começa nesse tipo.
+  if (saldo < 1 && saldoDoTipo('individual') > 0) {
+    tipoAula = 'individual';
+    qs('#tipo-aula').value = 'individual';
+    document.querySelectorAll('.segmento-opcao').forEach((b) => b.classList.toggle('ativo', b.dataset.tipo === tipoAula));
+    mostrarSaldo();
+  }
   qs('#nota-cancelamento').textContent = t('agendar.notaCancelamento', { horas: contexto.config.horasMinimasCancelamento });
 
   seletor = criarSeletorAula({
@@ -233,18 +297,6 @@ async function iniciar() {
 
   // O tipo pode ser trocado pelo campo "Tipo de aula" ou pelo seletor ao
   // lado dos horários — os dois ficam sempre em sincronia.
-  const trocarTipo = async (novo) => {
-    if (novo === tipoAula) return;
-    tipoAula = novo;
-    qs('#tipo-aula').value = novo;
-    document.querySelectorAll('.segmento-opcao').forEach((b) => {
-      b.classList.toggle('ativo', b.dataset.tipo === novo);
-      b.setAttribute('aria-pressed', String(b.dataset.tipo === novo));
-    });
-    aoSelecionar(null);
-    await seletor.recarregar();
-  };
-
   qs('#tipo-aula').addEventListener('change', (ev) => trocarTipo(ev.target.value));
   document.querySelectorAll('.segmento-opcao').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.tipo === tipoAula));

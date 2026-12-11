@@ -248,6 +248,8 @@ function escolherTurma(candidatas, tipo, capacidade) {
 export async function agendar({
   alunoId, alunoNome, data, horario, localId = null, tipo = 'grupo', professorId = null,
 }) {
+  // Só existem dois tipos; qualquer outro valor conta como grupo.
+  tipo = tipo === 'individual' ? 'individual' : 'grupo';
   const base = await carregarBase();
   const { config } = base;
 
@@ -313,8 +315,16 @@ export async function agendar({
 
     // 5. Saldo e regras do crédito
     const lancamentos = await ops.listar('creditos', { alunoId });
-    const avaliacao = avaliarUsoNaData(lancamentos, data);
+    const avaliacao = avaliarUsoNaData(lancamentos, data, new Date(), tipo);
     if (!avaliacao.pode) {
+      if (avaliacao.motivo === 'CREDITO_DE_OUTRO_TIPO') {
+        throw new ErroAgenda(
+          'CREDITO_DE_OUTRO_TIPO',
+          tipo === 'individual'
+            ? 'Seus créditos são de aula em grupo e não valem para aula particular. Agende uma aula em grupo ou compre uma aula particular.'
+            : 'Seus créditos são de aula particular e não valem para aula em grupo. Agende uma aula particular ou compre um pacote em grupo.',
+        );
+      }
       if (avaliacao.motivo === 'APENAS_FIM_DE_SEMANA') {
         throw new ErroAgenda(
           'APENAS_FIM_DE_SEMANA',
@@ -364,6 +374,9 @@ export async function agendar({
       delta: -1,
       motivo: 'agendamento',
       agendamentoId: agendamento.id,
+      // O débito sai do lote avaliado acima, do mesmo tipo da aula.
+      tipoPacote: tipo === 'individual' ? 'individual' : 'grupo',
+      loteId: lote.id || null,
     });
 
     return agendamento;

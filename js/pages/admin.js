@@ -376,7 +376,10 @@ async function lancarAjuste(ev) {
   const quantidade = Number(qs('#ajuste-quantidade').value);
   const motivo = qs('#ajuste-motivo').value.trim();
   const validadeDias = Number(qs('#ajuste-validade').value) || null;
-  const saldo = saldoDe(alunoSelecionado.id);
+  const tipo = qs('#ajuste-tipo').value === 'individual' ? 'individual' : 'grupo';
+  const nomeTipo = tipo === 'individual' ? 'particular' : 'em grupo';
+  // Retirada sai só de créditos do tipo escolhido.
+  const saldo = somaLotes(lotesVigentes(lancamentosPorAluno.get(alunoSelecionado.id) || [], new Date(), tipo));
 
   if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 50) {
     toast('A quantidade precisa ser um número inteiro de 1 a 50.', 'erro');
@@ -389,13 +392,13 @@ async function lancarAjuste(ev) {
   // Um débito maior que o saldo ficaria "pendurado" e comeria a próxima
   // compra do aluno, já que o saldo é a soma de todos os lançamentos.
   if (retirar && quantidade > saldo) {
-    toast(`${alunoSelecionado.nome} tem só ${textoCreditos(saldo)} disponível(is) para retirar.`, 'erro', 5000);
+    toast(`${alunoSelecionado.nome} tem só ${textoCreditos(saldo)} de aula ${nomeTipo} disponível(is) para retirar.`, 'erro', 5000);
     return;
   }
 
   const confirmou = await confirmar({
     titulo: retirar ? 'Retirar créditos' : 'Adicionar créditos',
-    mensagem: `${retirar ? 'Retirar' : 'Adicionar'} ${textoCreditos(quantidade)} ${retirar ? 'de' : 'para'} ${alunoSelecionado.nome}? Motivo: "${motivo}". O lançamento fica no extrato e não pode ser apagado.`,
+    mensagem: `${retirar ? 'Retirar' : 'Adicionar'} ${textoCreditos(quantidade)} de aula ${nomeTipo} ${retirar ? 'de' : 'para'} ${alunoSelecionado.nome}? Motivo: "${motivo}". O lançamento fica no extrato e não pode ser apagado.`,
     textoOk: retirar ? 'Retirar' : 'Adicionar',
     perigo: retirar,
   });
@@ -407,12 +410,13 @@ async function lancarAjuste(ev) {
     motivo: 'ajuste',
     observacao: motivo,
     criadoPor: usuario.id,
+    // Na retirada, o tipo diz de quais créditos o débito sai.
+    tipoPacote: tipo,
   };
   if (!retirar) {
     // Uma entrada vira um lote próprio, com tipo, prazo e restrição de dia.
     Object.assign(dados, {
       nomePacote: 'Crédito da escola',
-      tipoPacote: qs('#ajuste-tipo').value === 'individual' ? 'individual' : 'grupo',
       apenasFimDeSemana: qs('#ajuste-fds').checked,
       expiraEm: fimDoPrazo(validadeDias),
     });
@@ -1244,8 +1248,9 @@ async function iniciar() {
   qs('#form-ajuste').addEventListener('submit', lancarAjuste);
   qs('#busca-aluno').addEventListener('input', renderizarAlunos);
   qs('#ajuste-operacao').addEventListener('change', (ev) => {
-    // Prazo, tipo e restrição só fazem sentido para créditos que entram.
-    qs('#ajuste-opcoes-entrada').classList.toggle('oculto', ev.target.value === 'retirar');
+    // Prazo e restrição de dia só fazem sentido para créditos que entram;
+    // o tipo vale para os dois (de quais créditos a retirada sai).
+    document.querySelectorAll('.ajuste-so-entrada').forEach((e) => e.classList.toggle('oculto', ev.target.value === 'retirar'));
   });
 
   qs('#btn-add-horario').addEventListener('click', () => {

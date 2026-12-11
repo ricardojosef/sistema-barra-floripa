@@ -32,65 +32,98 @@ export function loteVencido(lote, agora = new Date()) {
   return !!lote.expiraEm && new Date(lote.expiraEm) < agora;
 }
 
+/** Tipo de aula de um crédito: 'grupo' (inclui mensalista) ou 'individual'. */
+export const tipoDoCredito = (tipo) => (tipo === 'individual' ? 'individual' : 'grupo');
+
+/** Vence primeiro sai primeiro; sem prazo vai para o fim da fila. */
+function ordemDeUso(a, b) {
+  if (a.expiraEm && b.expiraEm) return String(a.expiraEm).localeCompare(String(b.expiraEm));
+  if (a.expiraEm) return -1;
+  if (b.expiraEm) return 1;
+  return String(a.criadoEm).localeCompare(String(b.criadoEm));
+}
+
 /**
  * Monta os lotes de crédito do aluno, já descontando o que foi usado.
  *
- * Cada lançamento positivo vira um lote; os negativos consomem os lotes em
- * ordem de vencimento (os que expiram antes saem primeiro). Lotes já
- * vencidos não recebem consumo nem entram no saldo.
+ * Cada lançamento positivo vira um lote. Os débitos são aplicados em ordem
+ * cronológica, cada um no lote que existia e estava válido NAQUELA data:
+ *  - débito com `loteId` (agendamentos novos) sai exatamente daquele lote;
+ *  - débito com `tipoPacote` só sai de lote do mesmo tipo (crédito de grupo
+ *    nunca paga aula particular, e vice-versa);
+ *  - débito antigo, sem tipo, sai do lote que vence primeiro.
+ * Assim um lote que venceu depois de usado não "devolve" os débitos para
+ * os lotes mais novos.
  */
-function montarLotes(lancamentos, agora = new Date()) {
-  const entradas = lancamentos
-    .filter((l) => Number(l.delta) > 0)
-    .map((l) => ({
-      compraId: l.compraId || null,
-      nomePacote: l.nomePacote || null,
-      pacoteId: l.pacoteId || null,
-      tipo: l.tipoPacote || 'grupo',
-      apenasFimDeSemana: l.apenasFimDeSemana === true,
-      expiraEm: l.expiraEm || null,
-      criadoEm: l.criadoEm,
-      restante: Number(l.delta),
-      total: Number(l.delta),
-    }));
+function montarLotes(lancamentos) {
+  const ordenados = [...lancamentos]
+    .filter((l) => Number(l.delta))
+    .sort((a, b) => String(a.criadoEm || '').localeCompare(String(b.criadoEm || ''))
+      // No mesmo instante, a entrada vem antes do débito.
+      || Number(b.delta) - Number(a.delta));
 
-  // Vence primeiro sai primeiro; sem prazo vai para o fim da fila.
-  entradas.sort((a, b) => {
-    if (a.expiraEm && b.expiraEm) return String(a.expiraEm).localeCompare(String(b.expiraEm));
-    if (a.expiraEm) return -1;
-    if (b.expiraEm) return 1;
-    return String(a.criadoEm).localeCompare(String(b.criadoEm));
-  });
+  const lotes = [];
+  for (const l of ordenados) {
+    const delta = Number(l.delta);
+    if (delta > 0) {
+      lotes.push({
+        id: l.id || null,
+        compraId: l.compraId || null,
+        nomePacote: l.nomePacote || null,
+        pacoteId: l.pacoteId || null,
+        tipo: tipoDoCredito(l.tipoPacote),
+        apenasFimDeSemana: l.apenasFimDeSemana === true,
+        expiraEm: l.expiraEm || null,
+        criadoEm: l.criadoEm,
+        restante: delta,
+        total: delta,
+      });
+      continue;
+    }
 
-  let aConsumir = lancamentos
-    .filter((l) => Number(l.delta) < 0)
-    .reduce((t, l) => t + Math.abs(Number(l.delta)), 0);
-
-  for (const lote of entradas) {
-    if (aConsumir <= 0) break;
-    // Um lote vencido não pode mais absorver débitos.
-    if (loteVencido(lote, agora)) continue;
-    const usado = Math.min(lote.restante, aConsumir);
-    lote.restante -= usado;
-    aConsumir -= usado;
+    const quando = l.criadoEm ? new Date(l.criadoEm) : new Date();
+    const tipo = l.tipoPacote ? tipoDoCredito(l.tipoPacote) : null;
+    for (let i = 0; i < Math.abs(delta); i += 1) {
+      const comSaldo = lotes.filter((x) => x.restante > 0);
+      const validos = comSaldo.filter((x) => !loteVencido(x, quando));
+      const doTipo = (lista) => (tipo ? lista.filter((x) => x.tipo === tipo) : lista);
+      const lote = (l.loteId && validos.find((x) => x.id === l.loteId))
+        || doTipo(validos).sort(ordemDeUso)[0]
+        // Dados inconsistentes (ex.: lote vencido no mesmo instante): tira
+        // do que houver do mesmo tipo, nunca de outro tipo.
+        || doTipo(comSaldo).sort(ordemDeUso)[0];
+      if (!lote) break;
+      lote.restante -= 1;
+    }
   }
 
-  return entradas;
+  return lotes.sort(ordemDeUso);
 }
 
-/** Lotes ainda utilizáveis: têm saldo e não venceram. */
-export function lotesVigentes(lancamentos, agora = new Date()) {
-  return montarLotes(lancamentos, agora).filter((l) => l.restante > 0 && !loteVencido(l, agora));
+/** Lotes ainda utilizáveis: têm saldo e não venceram. Com `tipo`, só os daquele tipo de aula. */
+export function lotesVigentes(lancamentos, agora = new Date(), tipo = null) {
+  return montarLotes(lancamentos)
+    .filter((l) => l.restante > 0 && !loteVencido(l, agora) && (!tipo || l.tipo === tipoDoCredito(tipo)));
+}
+
+/** Saldo vigente separado por tipo de aula: { total, grupo, individual }. */
+export function saldoPorTipo(lancamentos, agora = new Date()) {
+  const saldo = { total: 0, grupo: 0, individual: 0 };
+  for (const l of lotesVigentes(lancamentos, agora)) {
+    saldo[l.tipo] += l.restante;
+    saldo.total += l.restante;
+  }
+  return saldo;
 }
 
 /* --------------------------------------------------------------------------
    Saldo
    -------------------------------------------------------------------------- */
 
-/** Soma apenas os créditos vigentes (não vencidos). */
-export async function saldoCreditos(alunoId) {
+/** Soma apenas os créditos vigentes (não vencidos). Com `tipo`, só os daquele tipo de aula. */
+export async function saldoCreditos(alunoId, tipo = null) {
   const lancamentos = await listar('creditos', { alunoId });
-  return lotesVigentes(lancamentos).reduce((t, l) => t + l.restante, 0);
+  return lotesVigentes(lancamentos, new Date(), tipo).reduce((t, l) => t + l.restante, 0);
 }
 
 /**
@@ -106,7 +139,7 @@ export async function saldoCreditosEm(ops, alunoId) {
 export async function creditosVencidos(alunoId) {
   const lancamentos = await listar('creditos', { alunoId });
   const agora = new Date();
-  return montarLotes(lancamentos, agora)
+  return montarLotes(lancamentos)
     .filter((l) => l.restante > 0 && loteVencido(l, agora))
     .reduce((t, l) => t + l.restante, 0);
 }
@@ -118,38 +151,45 @@ export async function creditosVencidos(alunoId) {
 const ehFimDeSemana = (dataISO) => [0, 6].includes(dataDeISO(dataISO).getDay());
 
 /**
- * Verifica se o aluno pode agendar na data indicada e devolve o lote que
- * seria usado. Créditos de plano mensal só valem para sábado e domingo.
+ * Verifica se o aluno pode agendar uma aula do `tipo` ('grupo' ou
+ * 'individual') na data indicada e devolve o lote que seria usado.
+ * Crédito de grupo só paga aula em grupo; crédito particular, só particular.
+ * Créditos de plano mensal só valem para sábado e domingo.
  *
- * Retorna { pode, lote, motivo }.
+ * Retorna { pode, lote, motivo }. Motivos: SEM_CREDITOS,
+ * CREDITO_DE_OUTRO_TIPO (tem saldo, mas do outro tipo), APENAS_FIM_DE_SEMANA.
  */
-export function avaliarUsoNaData(lancamentos, dataISO, agora = new Date()) {
-  const vigentes = lotesVigentes(lancamentos, agora);
-  if (!vigentes.length) {
+export function avaliarUsoNaData(lancamentos, dataISO, agora = new Date(), tipo = 'grupo') {
+  const todos = lotesVigentes(lancamentos, agora);
+  if (!todos.length) {
     return { pode: false, lote: null, motivo: 'SEM_CREDITOS' };
+  }
+  const vigentes = todos.filter((l) => l.tipo === tipoDoCredito(tipo));
+  if (!vigentes.length) {
+    return { pode: false, lote: null, motivo: 'CREDITO_DE_OUTRO_TIPO' };
   }
 
   const fds = ehFimDeSemana(dataISO);
-  // Prioriza o crédito mais restrito que serve para a data: assim o aluno
-  // gasta primeiro o que tem menos flexibilidade.
   const utilizaveis = vigentes.filter((l) => !l.apenasFimDeSemana || fds);
 
   if (!utilizaveis.length) {
     return { pode: false, lote: null, motivo: 'APENAS_FIM_DE_SEMANA' };
   }
 
+  // Prioriza o crédito mais restrito que serve para a data (assim o aluno
+  // gasta primeiro o que tem menos flexibilidade) e, depois, o que vence antes.
   const escolhido = [...utilizaveis].sort((a, b) => {
     if (a.apenasFimDeSemana !== b.apenasFimDeSemana) return a.apenasFimDeSemana ? -1 : 1;
-    return 0;
+    return ordemDeUso(a, b);
   })[0];
 
   return { pode: true, lote: escolhido, motivo: null };
 }
 
 /** Mesma avaliação, buscando os lançamentos do aluno. */
-export async function avaliarUsoNaDataDoAluno(alunoId, dataISO) {
+export async function avaliarUsoNaDataDoAluno(alunoId, dataISO, tipo = 'grupo') {
   const lancamentos = await listar('creditos', { alunoId });
-  return avaliarUsoNaData(lancamentos, dataISO);
+  return avaliarUsoNaData(lancamentos, dataISO, new Date(), tipo);
 }
 
 /* --------------------------------------------------------------------------
@@ -165,6 +205,8 @@ export function lancarCredito(ops, {
   // Metadados do lote: prazo de uso e restrições do pacote de origem.
   nomePacote = null, pacoteId = null, tipoPacote = null,
   apenasFimDeSemana = false, expiraEm = null,
+  // Débito: lote de onde o crédito sai (id do lançamento de entrada).
+  loteId = null,
   // Id determinístico (ex.: `estorno_<agendamentoId>`). Como lançamentos são
   // imutáveis, um segundo estorno da mesma aula esbarra no id já existente —
   // no navegador e nas regras do Firestore.
@@ -180,6 +222,7 @@ export function lancarCredito(ops, {
     tipoPacote,
     apenasFimDeSemana,
     expiraEm,
+    ...(loteId ? { loteId } : {}),
     compraId,
     agendamentoId,
     observacao,

@@ -185,23 +185,37 @@ service cloud.firestore {
       return getAfter(/databases/$(database)/documents/agendamentos/$(agendamentoId)).data;
     }
 
+    // Crédito de grupo só paga aula em grupo; particular, só particular.
+    function mesmoTipoDaAula(lancamento, aula) {
+      return (lancamento.get('tipoPacote', 'grupo') == 'individual')
+        == (aula.get('tipo', 'grupo') == 'individual');
+    }
+
     function debitoDeAgendamento() {
       let novo = request.resource.data;
+      let aula = aulaDepois(novo.agendamentoId);
       return novo.motivo == 'agendamento'
         && novo.delta == -1
         && novo.agendamentoId is string
-        && aulaDepois(novo.agendamentoId).alunoId == request.auth.uid
-        && aulaDepois(novo.agendamentoId).status == 'confirmado';
+        && aula.alunoId == request.auth.uid
+        && aula.status == 'confirmado'
+        && mesmoTipoDaAula(novo, aula);
     }
 
+    // O crédito volta com o tipo, o prazo e a restrição de dia do lote usado
+    // na aula: cancelar não pode virar crédito de outro tipo nem "renovar" prazo.
     function estornoDeCancelamento(lancamentoId) {
       let novo = request.resource.data;
+      let aula = aulaDepois(novo.agendamentoId);
       return novo.motivo == 'cancelamento'
         && novo.delta == 1
         && novo.agendamentoId is string
         && lancamentoId == 'estorno_' + novo.agendamentoId
-        && aulaDepois(novo.agendamentoId).alunoId == request.auth.uid
-        && aulaDepois(novo.agendamentoId).status == 'cancelado';
+        && aula.alunoId == request.auth.uid
+        && aula.status == 'cancelado'
+        && mesmoTipoDaAula(novo, aula)
+        && novo.get('expiraEm', null) == aula.get('loteExpiraEm', null)
+        && novo.get('apenasFimDeSemana', false) == aula.get('loteApenasFimDeSemana', false);
     }
 
     // ---------- agendamentos ----------
@@ -215,10 +229,14 @@ service cloud.firestore {
 
       // Aluno cancela a própria aula; a equipe cancela, registra presença e
       // (o admin) troca o professor.
+      // Ao cancelar, o aluno só mexe nos campos do cancelamento: o tipo da
+      // aula e os dados do lote (base do estorno) não podem ser trocados.
       allow update: if (ehDono(resource.data.alunoId)
                         && resource.data.status == 'confirmado'
                         && request.resource.data.status == 'cancelado'
-                        && request.resource.data.professorId == resource.data.professorId)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                             'status', 'canceladoPor', 'canceladoPorNome', 'canceladoPorPapel',
+                             'motivoCancelamento', 'canceladoEm']))
                     || ehEquipe();
 
       allow delete: if ehAdmin();
